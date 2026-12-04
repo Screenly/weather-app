@@ -20,11 +20,11 @@ import '@screenly/edge-apps/components'
 import { getCurrentWeather, getHourlyForecast, WeatherError } from './weather'
 import type { CurrentWeatherData, ForecastItem } from './weather'
 import { getStatusMessage, isSettingsError } from './status'
+import { MET_NORWAY_ATTRIBUTION } from './met-norway'
 import { loadSavedWeather, saveWeather } from './weather-cache'
 import { updateBackground } from './background'
 import { getPlaceSizeClass } from './place'
-import { buildGraphShape } from './graph'
-import { drawTrend } from './trend'
+import { renderForecastItems, renderTrend } from './render'
 
 const TICK_MS = 30 * 1000
 const REFRESH_MS = 15 * 60 * 1000
@@ -39,12 +39,8 @@ let temperatureEl: Element | null
 let weatherDescriptionEl: Element | null
 let tempHighEl: Element | null
 let tempLowEl: Element | null
-let forecastItemsEl: Element | null
 let forecastCardEl: Element | null
-let trendEl: Element | null
-let trendChartEl: SVGSVGElement | null
-let trendHighEl: Element | null
-let trendLowEl: Element | null
+let sourceEl: Element | null
 
 let errorTitleEl: Element | null
 let errorMessageEl: Element | null
@@ -82,44 +78,6 @@ function setForecastVisible(visible: boolean) {
   forecastCardEl?.classList.toggle('is-hidden', !visible)
 }
 
-function renderForecastItems(items: ForecastItem[]) {
-  if (!forecastItemsEl) return
-
-  const template = document.getElementById(
-    'forecast-item-template',
-  ) as HTMLTemplateElement
-  if (!template) return
-
-  forecastItemsEl.replaceChildren()
-
-  for (const item of items) {
-    const clone = template.content.cloneNode(true) as DocumentFragment
-    const itemEl = clone.querySelector('.forecast-item')
-    if (!itemEl) continue
-
-    const tempEl = itemEl.querySelector('.forecast-item-temp')
-    if (tempEl) tempEl.textContent = item.displayTemp
-
-    const iconEl = itemEl.querySelector(
-      '.forecast-item-icon',
-    ) as HTMLImageElement
-    if (iconEl) {
-      iconEl.setAttribute('src', item.iconSrc)
-      iconEl.setAttribute('alt', item.iconAlt)
-    }
-
-    const timeValueEl = itemEl.querySelector('.forecast-item-time-value')
-    if (timeValueEl) timeValueEl.textContent = item.timeLabel
-
-    const timePeriodEl = itemEl.querySelector('.forecast-item-time-period')
-    if (timePeriodEl && item.timePeriod) {
-      timePeriodEl.textContent = ` ${item.timePeriod}`
-    }
-
-    forecastItemsEl.appendChild(clone)
-  }
-}
-
 function renderHeader(): void {
   const now = new Date()
 
@@ -145,32 +103,6 @@ async function setupLogo(): Promise<void> {
     logoEl?.classList.add('is-hidden')
   }
   logoEl.src = await setupBrandingLogo()
-}
-
-function renderTrend(items: ForecastItem[]): void {
-  const shape = buildGraphShape(
-    items.map((item) => ({
-      temperature: item.temperature,
-      timestamp: item.timestamp,
-    })),
-  )
-
-  trendEl?.classList.toggle('is-hidden', !shape)
-  if (!shape || !trendChartEl) return
-
-  drawTrend(trendChartEl, shape, formatHour)
-
-  if (trendHighEl) {
-    trendHighEl.textContent = `${Math.round(shape.high.temperature)}°`
-  }
-  if (trendLowEl) {
-    trendLowEl.textContent = `${Math.round(shape.low.temperature)}°`
-  }
-}
-
-function formatHour(timestamp: number): string {
-  const time = formatTime(new Date(timestamp), locale, timezone)
-  return time.dayPeriod ? `${time.hour} ${time.dayPeriod}` : `${time.hour}:00`
 }
 
 // Tell the player the app can be shown. Only the first call counts.
@@ -202,6 +134,13 @@ function setPlace(cityName: string, countryCode: string): void {
   measurementUnit = resolveMeasurementUnit(countryCode)
 }
 
+// MET Norway's licence (CC BY 4.0) requires crediting them wherever their data is shown
+function renderAttribution(usesMetNorway: boolean): void {
+  if (!sourceEl) return
+  sourceEl.textContent = usesMetNorway ? MET_NORWAY_ATTRIBUTION : ''
+  sourceEl.classList.toggle('is-hidden', !usesMetNorway)
+}
+
 function renderWeather(
   weather: CurrentWeatherData,
   forecast: ForecastItem[],
@@ -216,10 +155,14 @@ function renderWeather(
   if (tempLowEl) tempLowEl.textContent = `${weather.tempLow}°`
 
   setForecastVisible(forecast.length > 0)
-  renderTrend(forecast)
+  renderTrend(forecast, locale, timezone)
   if (forecast.length > 0) {
     renderForecastItems(forecast)
   }
+  renderAttribution(
+    weather.source === 'met-norway' ||
+      forecast.some((item) => item.source === 'met-norway'),
+  )
   clearStatus()
 }
 
@@ -329,12 +272,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   weatherDescriptionEl = document.querySelector('[data-weather-description]')
   tempHighEl = document.querySelector('[data-temp-high]')
   tempLowEl = document.querySelector('[data-temp-low]')
-  forecastItemsEl = document.querySelector('[data-forecast-items]')
   forecastCardEl = document.querySelector('[data-forecast-card]')
-  trendEl = document.querySelector('[data-trend]')
-  trendChartEl = document.querySelector('[data-trend-chart]')
-  trendHighEl = document.querySelector('[data-trend-high]')
-  trendLowEl = document.querySelector('[data-trend-low]')
+  sourceEl = document.querySelector('[data-source]')
   errorTitleEl = document.querySelector('[data-error-title]')
   errorMessageEl = document.querySelector('[data-error-message]')
   displayErrors = getSetting<string>('display_errors') === 'true'

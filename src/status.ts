@@ -1,4 +1,4 @@
-import { WeatherError, type WeatherErrorKind } from './weather'
+import { WeatherError, type WeatherErrorKind } from './weather-error'
 
 /** A short, readable status for the screen. Never a raw error or stack trace. */
 export interface StatusMessage {

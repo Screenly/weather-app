@@ -2,10 +2,12 @@ import { test } from '@playwright/test'
 import {
   captureScreenshot,
   createMockScreenlyForScreenshots,
+  FIXED_SCREENSHOT_DATE,
   RESOLUTIONS,
   setupOpenWeatherMocks,
 } from '@screenly/edge-apps/test/screenshots'
 import {
+  createMetNorwayResponse,
   mockCloudyForecastResponse,
   mockCloudyWeatherResponse,
   mockForecastResponse,
@@ -37,8 +39,7 @@ const { screenlyJsContent: screenlyJsContentNoApiKey } =
       location: 'Mountain View, CA',
     },
     {
-      // The status message is only shown with Display Errors on
-      display_errors: 'true',
+      display_errors: 'false',
       override_timezone: 'America/Los_Angeles',
       override_locale: 'en',
     },
@@ -74,7 +75,17 @@ for (const { width, height } of NO_API_KEY_RESOLUTIONS) {
       height,
       filenamePrefix: 'weather-app-no-api-key',
       screenlyJsContent: screenlyJsContentNoApiKey,
-      setupMocks: async () => {},
+      setupMocks: async (page) => {
+        await page.route('https://api.met.no/**', (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify(
+              createMetNorwayResponse(FIXED_SCREENSHOT_DATE),
+            ),
+          }),
+        )
+      },
     })
   })
 }

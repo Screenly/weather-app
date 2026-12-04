@@ -508,3 +508,36 @@ export const mockSnowForecastResponse = createForecastResponse(
   -22,
   100,
 )
+
+/** MET Norway Locationforecast response used when no OpenWeatherMap key is set */
+export function createMetNorwayResponse(now: Date): object {
+  const hour = 3600 * 1000
+  const start = now.getTime() - (now.getTime() % hour)
+  const temps = [14, 15, 16, 17, 17, 16, 15, 14, 13, 12, 12, 11]
+  const symbols = [
+    'partlycloudy_day',
+    'partlycloudy_day',
+    'cloudy',
+    'lightrain',
+  ]
+  return {
+    type: 'Feature',
+    properties: {
+      timeseries: Array.from({ length: 36 }, (_, i) => ({
+        time: new Date(start + i * hour).toISOString(),
+        data: {
+          instant: {
+            details: {
+              air_temperature: temps[Math.floor(i / 3) % temps.length],
+            },
+          },
+          next_1_hours: {
+            summary: {
+              symbol_code: symbols[Math.floor(i / 6) % symbols.length],
+            },
+          },
+        },
+      })),
+    },
+  }
+}
