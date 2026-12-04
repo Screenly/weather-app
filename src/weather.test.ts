@@ -81,9 +81,20 @@ function setupForecastMocks() {
   mockGetWeatherIcon = () => '/static/images/icons/mostly-cloudy.svg'
 }
 
+// Replace global fetch with a mock (cast: the mock lacks fetch.preconnect)
+function setFetch(impl: (url: string | URL | Request) => Promise<Response>) {
+  const fetchMock = mock(impl)
+  global.fetch = fetchMock as unknown as typeof fetch
+  return fetchMock
+}
+
+function fetchCalls(): unknown[][] {
+  return (global.fetch as unknown as ReturnType<typeof mock>).mock.calls
+}
+
 // Helper to mock a fetch response
 function mockFetchResponse(data: object, status = 200) {
-  global.fetch = mock(async () => {
+  setFetch(async () => {
     return new Response(JSON.stringify(data), {
       status,
       headers: { 'Content-Type': 'application/json' },
@@ -201,11 +212,11 @@ const offline = (): Reply => 'offline'
 // Route fetches to OpenWeatherMap or MET Norway replies
 function mockApis(owm: () => Reply, met: () => Reply) {
   clearMetNorwayCache()
-  global.fetch = mock(async (url: string | URL | Request) => {
+  setFetch(async (url: string | URL | Request) => {
     const reply = String(url).includes('api.met.no') ? met() : owm()
     if (reply === 'offline') throw new TypeError('Failed to fetch')
     return reply
-  }) as unknown as typeof fetch
+  })
 }
 
 async function currentWeatherError(): Promise<WeatherError> {
@@ -250,10 +261,7 @@ describe('getCurrentWeather when OpenWeatherMap fails and MET Norway works', () 
 
     await getCurrentWeather(37.3893889, -122.0832101, 'UTC', 'metric')
 
-    const fetchMock = global.fetch as ReturnType<typeof mock>
-    expect(String(fetchMock.mock.calls[0][0])).toContain(
-      'lat=37.3894&lon=-122.0832',
-    )
+    expect(String(fetchCalls()[0][0])).toContain('lat=37.3894&lon=-122.0832')
   })
 })
 
@@ -342,7 +350,7 @@ describe('getHourlyForecast', () => {
   test('should return empty array when both providers fail', async () => {
     clearMetNorwayCache()
     setupForecastMocks()
-    global.fetch = mock(async () => {
+    setFetch(async () => {
       return new Response('Not Found', {
         status: 404,
         statusText: 'Not Found',
@@ -396,15 +404,14 @@ describe('getHourlyForecast MET Norway fallback', () => {
     expect(result[1].iconAlt).toBe('light rain')
     expect(result[1].source).toBe('met-norway')
     expect(result[2].timestamp - result[1].timestamp).toBe(3 * 3600 * 1000)
-    const fetchMock = global.fetch as ReturnType<typeof mock>
-    expect(String(fetchMock.mock.calls[0][0])).toContain('api.met.no')
+    expect(String(fetchCalls()[0][0])).toContain('api.met.no')
   })
 
   test('falls back when OpenWeatherMap responds with error', async () => {
     clearMetNorwayCache()
     setupForecastMocks()
     const metNorway = buildMetNorwayResponse()
-    global.fetch = mock(async (url: string | URL | Request) => {
+    setFetch(async (url: string | URL | Request) => {
       if (String(url).includes('api.met.no')) {
         return new Response(JSON.stringify(metNorway), { status: 200 })
       }
@@ -432,7 +439,6 @@ describe('getHourlyForecast MET Norway fallback', () => {
     await getCurrentWeather(37.39, -122.0812, 'UTC', 'metric')
     await getHourlyForecast(37.39, -122.0812, 'UTC', 'en', 'metric', null)
 
-    const fetchMock = global.fetch as ReturnType<typeof mock>
-    expect(fetchMock.mock.calls).toHaveLength(1)
+    expect(fetchCalls()).toHaveLength(1)
   })
 })

@@ -39,6 +39,7 @@ function save(now: number) {
       tempHigh: 12,
       tempLow: 8,
       displayTemp: '10°C',
+      source: 'openweathermap',
     },
     forecast: [
       forecastItem('NOW', now),
