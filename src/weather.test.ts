@@ -282,6 +282,12 @@ describe('getCurrentWeather when both providers fail', () => {
     expect((await currentWeatherError()).kind).toBe('invalid-key')
   })
 
+  test('OpenWeatherMap unreachable but MET Norway answers with an error reports service', async () => {
+    setupForecastMocks()
+    mockApis(offline, json({}, 500))
+    expect((await currentWeatherError()).kind).toBe('service')
+  })
+
   test('both services down reports service', async () => {
     setupForecastMocks()
     mockApis(json({}, 502), json({ properties: { timeseries: [] } }))

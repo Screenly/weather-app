@@ -3,7 +3,6 @@ import './css/style.css'
 import {
   formatLocalizedDate,
   formatTime,
-  getMetadata,
   getTimeZone,
   getLocale,
   signalReady,
@@ -25,11 +24,11 @@ import { loadSavedWeather, saveWeather } from './weather-cache'
 import { updateBackground } from './background'
 import { getPlaceSizeClass } from './place'
 import { renderForecastItems, renderTrend } from './render'
+import { getNextUpdateDelay } from './retry'
+import { getCountryCodeOffline } from './country'
+import { getCoordinates } from './coordinates'
 
 const TICK_MS = 30 * 1000
-const REFRESH_MS = 15 * 60 * 1000
-// While weather is failing to load, retry sooner than the normal refresh
-const RETRY_MS = 60 * 1000
 // With Display Errors on, how long to wait for weather before showing a status
 const STARTUP_TIMEOUT_MS = 30 * 1000
 
@@ -54,25 +53,13 @@ let timezone: string = 'UTC'
 let locale: string = 'en'
 let measurementUnit: MeasurementUnit = 'metric'
 let place: { cityName: string; countryCode: string } | null = null
+// Country from the coordinates, found on the device without network
+let deviceCountry = ''
+let consecutiveFailures = 0
 let displayErrors = false
 let isReady = false
 let startupTimedOut = false
 let lastError: unknown = null
-
-function getCoordinates(): [number, number] {
-  const overrideCoordinates = getSetting<string>('override_coordinates')
-
-  if (overrideCoordinates) {
-    const coords = overrideCoordinates
-      .split(',')
-      .map((c) => parseFloat(c.trim()))
-    if (coords.length === 2 && !isNaN(coords[0]) && !isNaN(coords[1])) {
-      return [coords[0], coords[1]]
-    }
-  }
-
-  return getMetadata().coordinates
-}
 
 function setForecastVisible(visible: boolean) {
   forecastCardEl?.classList.toggle('is-hidden', !visible)
@@ -131,7 +118,7 @@ function setPlace(cityName: string, countryCode: string): void {
     locationEl.className = `now-place ${getPlaceSizeClass(cityName)}`.trim()
   }
   // Measurement unit from settings, or auto-detected from the country
-  measurementUnit = resolveMeasurementUnit(countryCode)
+  measurementUnit = resolveMeasurementUnit(countryCode || deviceCountry)
 }
 
 // MET Norway's licence (CC BY 4.0) requires crediting them wherever their data is shown
@@ -245,9 +232,10 @@ async function runWeatherUpdates(
   longitude: number,
 ): Promise<void> {
   const loaded = await refreshWeather(latitude, longitude)
+  consecutiveFailures = loaded ? 0 : consecutiveFailures + 1
   setTimeout(
     () => runWeatherUpdates(latitude, longitude),
-    loaded ? REFRESH_MS : RETRY_MS,
+    getNextUpdateDelay(loaded ? null : lastError, consecutiveFailures),
   )
 }
 
@@ -285,6 +273,8 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     timezone = await getTimeZone()
     locale = await getLocale()
+    deviceCountry = await getCountryCodeOffline(latitude, longitude)
+    measurementUnit = resolveMeasurementUnit(deviceCountry)
 
     renderHeader()
     setInterval(renderHeader, TICK_MS)

@@ -12,7 +12,7 @@ import {
   mapSymbolCode,
   type MetNorwayTimestep,
 } from './met-norway'
-import { WeatherError } from './weather-error'
+import { pickReportedError, WeatherError } from './weather-error'
 
 export { WeatherError, type WeatherErrorKind } from './weather-error'
 
@@ -74,12 +74,7 @@ export async function getCurrentWeather(
     try {
       return await getMetNorwayCurrentWeather(lat, lng, tz, unit)
     } catch (metError) {
-      // No connection at all is the most useful thing to report. Otherwise
-      // report the OpenWeatherMap problem (e.g. API key), which the user can fix.
-      if (metError instanceof WeatherError && metError.kind === 'offline') {
-        throw metError
-      }
-      throw owmError
+      throw pickReportedError(owmError, metError)
     }
   }
 }
