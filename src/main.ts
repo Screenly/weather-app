@@ -157,10 +157,15 @@ async function loadLiveWeather(
   latitude: number,
   longitude: number,
 ): Promise<void> {
-  // Look the place up until we know its country (it fails while offline)
+  // Look the place up until we know its country. It's optional: a failure
+  // here must never stop the weather (or its fallback) from loading.
   if (!place?.countryCode) {
-    const { cityName, countryCode } = await getCityInfo(latitude, longitude)
-    if (!place || countryCode) setPlace(cityName, countryCode)
+    try {
+      const { cityName, countryCode } = await getCityInfo(latitude, longitude)
+      if (!place || countryCode) setPlace(cityName, countryCode)
+    } catch (error) {
+      console.warn('City lookup failed, loading weather anyway:', error)
+    }
   }
 
   const weather = await getCurrentWeather(
