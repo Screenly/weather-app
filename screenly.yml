@@ -15,7 +15,7 @@ settings:
     help_text:
       properties:
         advanced: true
-        help_text: For debugging purposes to display errors on the screen.
+        help_text: Show a short status on screen (such as no internet connection or an API key problem) when weather can't be loaded. When off, the app waits until weather is available.
         type: boolean
       schema_version: 1
   enable_analytics:

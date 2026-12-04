@@ -1,49 +1,24 @@
 import '@screenly/edge-apps/test'
 import { describe, test, expect } from 'bun:test'
-import {
-  getCurrentWeather,
-  getHourlyForecast,
-  MISSING_API_KEY_ERROR,
-} from './weather'
-
-let mockFetchCurrentWeatherData: (
-  lat: number,
-  lng: number,
-  tz: string,
-  unit: 'metric' | 'imperial',
-) => Promise<{
-  temperature: number
-  tempHigh: number
-  tempLow: number
-  weatherId: number
-  description: string
-  iconSrc: string
-  iconAlt: string
-  unit: 'metric' | 'imperial'
-} | null>
+import { getCurrentWeather, getHourlyForecast, WeatherError } from './weather'
 
 let mockGetSetting: <T>(key: string) => T | undefined
 let mockGetWeatherIcon: (
   weatherId: number,
   timestamp: number,
   timezone: string,
-) => string
+) => string = () => '/static/images/icons/clear.svg'
 
 const { mock } = await import('bun:test')
 
-// Import the real implementation to delegate to it in the mock
+// Import the real implementations to delegate to them in the mock
 const {
   getMeasurementUnitByCountry: realGetMeasurementUnitByCountry,
   getMeasurementUnitByCountry,
+  isValidWeatherResponse,
 } = await import('@screenly/edge-apps')
 
 mock.module('@screenly/edge-apps', () => ({
-  fetchCurrentWeatherData: (
-    lat: number,
-    lng: number,
-    tz: string,
-    unit: 'metric' | 'imperial',
-  ) => mockFetchCurrentWeatherData(lat, lng, tz, unit),
   getSetting: <T>(key: string) => mockGetSetting<T>(key),
   getWeatherIcon: (weatherId: number, timestamp: number, timezone: string) =>
     mockGetWeatherIcon(weatherId, timestamp, timezone),
@@ -59,9 +34,18 @@ mock.module('@screenly/edge-apps', () => ({
     dayPeriod: 'AM',
     formatted: '12:00:00 AM',
   }),
+  isValidWeatherResponse,
   getMeasurementUnitByCountry: (countryCode: string) =>
     realGetMeasurementUnitByCountry(countryCode),
 }))
+
+function weatherResponse(temp: number, id: number, description: string) {
+  return {
+    cod: 200,
+    main: { temp, temp_max: temp + 3.2, temp_min: temp - 2.6 },
+    weather: [{ id, description }],
+  }
+}
 
 // Sample forecast API response based on real OpenWeatherMap data
 const FORECAST_RESPONSE = {
@@ -132,30 +116,9 @@ describe('getMeasurementUnitByCountry', () => {
 })
 
 describe('getCurrentWeather', () => {
-  test('should return null when fetchCurrentWeatherData returns null', async () => {
-    mockFetchCurrentWeatherData = async () => null
-
-    const result = await getCurrentWeather(
-      37.39,
-      -122.0812,
-      'America/Los_Angeles',
-      'imperial',
-    )
-
-    expect(result).toBeNull()
-  })
-
   test('should return weather data with imperial units', async () => {
-    mockFetchCurrentWeatherData = async () => ({
-      temperature: 58,
-      tempHigh: 61,
-      tempLow: 55,
-      weatherId: 800,
-      description: 'clear sky',
-      iconSrc: '/static/images/icons/clear.svg',
-      iconAlt: 'clear sky',
-      unit: 'imperial',
-    })
+    setupForecastMocks()
+    mockFetchResponse(weatherResponse(58.4, 800, 'clear sky'))
 
     const result = await getCurrentWeather(
       37.39,
@@ -164,35 +127,64 @@ describe('getCurrentWeather', () => {
       'imperial',
     )
 
-    expect(result).not.toBeNull()
-    expect(result?.temperature).toBe(58)
-    expect(result?.tempHigh).toBe(61)
-    expect(result?.tempLow).toBe(55)
-    expect(result?.displayTemp).toBe('58°F')
-    expect(result?.description).toBe('Clear sky')
+    expect(result.temperature).toBe(58)
+    expect(result.tempHigh).toBe(62)
+    expect(result.tempLow).toBe(56)
+    expect(result.displayTemp).toBe('58°F')
+    expect(result.description).toBe('Clear sky')
   })
 
-  test('should capitalize description', async () => {
-    mockFetchCurrentWeatherData = async () => ({
-      temperature: 15,
-      tempHigh: 18,
-      tempLow: 12,
-      weatherId: 802,
-      description: 'scattered clouds',
-      iconSrc: '/static/images/icons/mostly-cloudy.svg',
-      iconAlt: 'scattered clouds',
-      unit: 'metric',
-    })
+  test('should capitalize description and use °C for metric', async () => {
+    setupForecastMocks()
+    mockFetchResponse(weatherResponse(15, 802, 'scattered clouds'))
 
-    const result = await getCurrentWeather(
-      37.39,
-      -122.0812,
-      'America/Los_Angeles',
-      'metric',
+    const result = await getCurrentWeather(37.39, -122.0812, 'UTC', 'metric')
+
+    expect(result.description).toBe('Scattered clouds')
+    expect(result.displayTemp).toBe('15°C')
+  })
+})
+
+describe('getCurrentWeather errors', () => {
+  async function expectKind(kind: string) {
+    const error = await getCurrentWeather(1, 2, 'UTC', 'metric').catch(
+      (e: unknown) => e,
     )
+    expect(error).toBeInstanceOf(WeatherError)
+    expect((error as WeatherError).kind).toBe(kind)
+  }
 
-    expect(result?.description).toBe('Scattered clouds')
-    expect(result?.displayTemp).toBe('15°C')
+  test('missing API key', async () => {
+    mockGetSetting = () => undefined
+    await expectKind('missing-key')
+  })
+
+  test('no connection', async () => {
+    setupForecastMocks()
+    global.fetch = mock(async () => {
+      throw new TypeError('Failed to fetch')
+    }) as unknown as typeof fetch
+    await expectKind('offline')
+  })
+
+  test('rejected API key', async () => {
+    setupForecastMocks()
+    mockFetchResponse({ cod: 401 }, 401)
+    await expectKind('invalid-key')
+  })
+
+  test('rate limited', async () => {
+    setupForecastMocks()
+    mockFetchResponse({ cod: 429 }, 429)
+    await expectKind('rate-limited')
+  })
+
+  test('service error or unexpected response', async () => {
+    setupForecastMocks()
+    mockFetchResponse({ cod: 500 }, 500)
+    await expectKind('service')
+    mockFetchResponse({ cod: 200, main: {} })
+    await expectKind('service')
   })
 })
 
@@ -208,19 +200,19 @@ describe('getHourlyForecast', () => {
     displayTemp: '58°F',
   }
 
-  test('should throw when no API key is provided', async () => {
+  test('should return empty array when no API key is provided', async () => {
     mockGetSetting = () => undefined
 
-    await expect(
-      getHourlyForecast(
-        37.39,
-        -122.0812,
-        'America/Los_Angeles',
-        'en',
-        'imperial',
-        mockCurrentWeather,
-      ),
-    ).rejects.toThrow(MISSING_API_KEY_ERROR)
+    const result = await getHourlyForecast(
+      37.39,
+      -122.0812,
+      'America/Los_Angeles',
+      'en',
+      'imperial',
+      mockCurrentWeather,
+    )
+
+    expect(result).toEqual([])
   })
 
   test('should prepend current weather as NOW and return forecast items', async () => {

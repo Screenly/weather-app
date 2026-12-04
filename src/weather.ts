@@ -1,13 +1,24 @@
 import {
   getSetting,
   getWeatherIcon,
-  fetchCurrentWeatherData,
   formatTime,
+  isValidWeatherResponse,
   type MeasurementUnit,
 } from '@screenly/edge-apps'
 
-export const MISSING_API_KEY_ERROR =
-  'OpenWeatherMap API key is required. Please configure it in the app settings.'
+/** Why weather could not be loaded, used to pick a readable status message */
+export type WeatherErrorKind =
+  'missing-key' | 'invalid-key' | 'rate-limited' | 'offline' | 'service'
+
+export class WeatherError extends Error {
+  constructor(
+    public readonly kind: WeatherErrorKind,
+    message: string = kind,
+  ) {
+    super(message)
+    this.name = 'WeatherError'
+  }
+}
 
 export interface CurrentWeatherData {
   temperature: number
@@ -30,27 +41,68 @@ export interface ForecastItem {
   displayTemp: string
 }
 
-// Get current weather data
+function getApiKey(): string {
+  const apiKey = getSetting<string>('openweathermap_api_key')
+  if (!apiKey) throw new WeatherError('missing-key')
+  return apiKey
+}
+
+function errorForStatus(response: Response): WeatherError {
+  const detail = `OpenWeatherMap responded with ${response.status} ${response.statusText}`
+  if (response.status === 401) return new WeatherError('invalid-key', detail)
+  if (response.status === 429) return new WeatherError('rate-limited', detail)
+  return new WeatherError('service', detail)
+}
+
+/**
+ * Get current weather data.
+ * @throws {WeatherError} with the reason when weather could not be loaded
+ */
 export async function getCurrentWeather(
   lat: number,
   lng: number,
   tz: string,
   unit: MeasurementUnit,
-): Promise<CurrentWeatherData | null> {
-  const raw = await fetchCurrentWeatherData(lat, lng, tz, unit)
-  if (!raw) return null
+): Promise<CurrentWeatherData> {
+  const apiKey = getApiKey()
 
-  const tempSymbol = raw.unit === 'imperial' ? '°F' : '°C'
+  let response: Response
+  try {
+    response = await fetch(
+      `https://api.openweathermap.org/data/2.5/weather?lat=${lat}&lon=${lng}&units=${unit}&appid=${apiKey}`,
+    )
+  } catch (error) {
+    // fetch only rejects when the request could not be made at all
+    throw new WeatherError('offline', String(error))
+  }
+
+  if (!response.ok) throw errorForStatus(response)
+
+  const data = await response.json().catch(() => null)
+  const weatherId = data?.weather?.[0]?.id
+  if (!data || !isValidWeatherResponse(data) || !weatherId) {
+    throw new WeatherError('service', 'Unexpected OpenWeatherMap response')
+  }
+
+  const temperature = Math.round(data.main.temp)
+  const tempHigh = Number.isFinite(data.main.temp_max)
+    ? Math.round(data.main.temp_max)
+    : temperature
+  const tempLow = Number.isFinite(data.main.temp_min)
+    ? Math.round(data.main.temp_min)
+    : temperature
+  const description: string = data.weather[0].description || ''
+  const tempSymbol = unit === 'imperial' ? '°F' : '°C'
 
   return {
-    temperature: raw.temperature,
-    weatherId: raw.weatherId,
-    description: capitalizeFirstLetter(raw.description),
-    iconSrc: raw.iconSrc,
-    iconAlt: raw.iconAlt,
-    tempHigh: raw.tempHigh,
-    tempLow: raw.tempLow,
-    displayTemp: `${raw.temperature}${tempSymbol}`,
+    temperature,
+    weatherId,
+    description: capitalizeFirstLetter(description),
+    iconSrc: getWeatherIcon(weatherId, Math.floor(Date.now() / 1000), tz),
+    iconAlt: description || 'Weather icon',
+    tempHigh,
+    tempLow,
+    displayTemp: `${temperature}${tempSymbol}`,
   }
 }
 
@@ -64,9 +116,7 @@ export async function getHourlyForecast(
   currentWeather: CurrentWeatherData | null,
 ): Promise<ForecastItem[]> {
   const apiKey = getSetting<string>('openweathermap_api_key')
-  if (!apiKey) {
-    throw new Error(MISSING_API_KEY_ERROR)
-  }
+  if (!apiKey) return []
 
   try {
     const response = await fetch(

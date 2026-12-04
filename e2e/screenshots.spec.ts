@@ -37,7 +37,8 @@ const { screenlyJsContent: screenlyJsContentNoApiKey } =
       location: 'Mountain View, CA',
     },
     {
-      display_errors: 'false',
+      // The status message is only shown with Display Errors on
+      display_errors: 'true',
       override_timezone: 'America/Los_Angeles',
       override_locale: 'en',
     },

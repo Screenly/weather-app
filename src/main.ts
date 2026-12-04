@@ -17,39 +17,21 @@ import {
 } from '@screenly/edge-apps'
 // Side-effect import: registers <auto-scaler> as a custom element
 import '@screenly/edge-apps/components'
-import {
-  getCurrentWeather,
-  getHourlyForecast,
-  MISSING_API_KEY_ERROR,
-} from './weather'
-import type { ForecastItem } from './weather'
+import { getCurrentWeather, getHourlyForecast, WeatherError } from './weather'
+import type { CurrentWeatherData, ForecastItem } from './weather'
+import { getStatusMessage, isSettingsError } from './status'
+import { loadSavedWeather, saveWeather } from './weather-cache'
 import { updateBackground } from './background'
 import { getPlaceSizeClass } from './place'
 import { buildGraphShape } from './graph'
 import { drawTrend } from './trend'
 
 const TICK_MS = 30 * 1000
-
-type ErrorReporter = (error: unknown) => void
-
-function showError(error: unknown): void {
-  const message = error instanceof Error ? error.message : String(error)
-  const errorMessage = document.querySelector('[data-error-message]')
-
-  document.getElementById('weather')?.classList.add('has-error')
-  if (errorMessage) {
-    errorMessage.textContent = message
-  }
-}
-
-function createErrorReporter(displayErrors: boolean): ErrorReporter {
-  if (displayErrors) {
-    return (error) => {
-      throw error instanceof Error ? error : new Error(String(error))
-    }
-  }
-  return showError
-}
+const REFRESH_MS = 15 * 60 * 1000
+// While weather is failing to load, retry sooner than the normal refresh
+const RETRY_MS = 60 * 1000
+// With Display Errors on, how long to wait for weather before showing a status
+const STARTUP_TIMEOUT_MS = 30 * 1000
 
 // DOM elements
 let locationEl: Element | null
@@ -64,6 +46,9 @@ let trendChartEl: SVGSVGElement | null
 let trendHighEl: Element | null
 let trendLowEl: Element | null
 
+let errorTitleEl: Element | null
+let errorMessageEl: Element | null
+
 let dateEl: Element | null
 let clockEl: Element | null
 let logoEl: HTMLImageElement | null
@@ -72,6 +57,11 @@ let logoEl: HTMLImageElement | null
 let timezone: string = 'UTC'
 let locale: string = 'en'
 let measurementUnit: MeasurementUnit = 'metric'
+let place: { cityName: string; countryCode: string } | null = null
+let displayErrors = false
+let isReady = false
+let startupTimedOut = false
+let lastError: unknown = null
 
 function getCoordinates(): [number, number] {
   const overrideCoordinates = getSetting<string>('override_coordinates')
@@ -183,52 +173,148 @@ function formatHour(timestamp: number): string {
   return time.dayPeriod ? `${time.hour} ${time.dayPeriod}` : `${time.hour}:00`
 }
 
-async function updateWeatherDisplay(
-  latitude: number,
-  longitude: number,
-  tz: string,
-  unit: MeasurementUnit,
-) {
-  const weather = await getCurrentWeather(latitude, longitude, tz, unit)
+// Tell the player the app can be shown. Only the first call counts.
+function markReady(): void {
+  if (isReady) return
+  isReady = true
+  signalReady()
+}
 
-  if (!weather) {
-    setForecastVisible(false)
-    trendEl?.classList.add('is-hidden')
-    return
+// A short, readable status. Only used when Display Errors is on.
+function showStatus(error: unknown): void {
+  const { title, message } = getStatusMessage(error)
+  if (errorTitleEl) errorTitleEl.textContent = title
+  if (errorMessageEl) errorMessageEl.textContent = message
+  document.getElementById('weather')?.classList.add('has-error')
+}
+
+function clearStatus(): void {
+  document.getElementById('weather')?.classList.remove('has-error')
+}
+
+function setPlace(cityName: string, countryCode: string): void {
+  place = { cityName, countryCode }
+  if (locationEl) {
+    locationEl.textContent = cityName
+    locationEl.className = `now-place ${getPlaceSizeClass(cityName)}`.trim()
   }
+  // Measurement unit from settings, or auto-detected from the country
+  measurementUnit = resolveMeasurementUnit(countryCode)
+}
 
+function renderWeather(
+  weather: CurrentWeatherData,
+  forecast: ForecastItem[],
+): void {
   updateBackground(weather.weatherId)
 
-  if (temperatureEl) {
-    temperatureEl.textContent = weather.displayTemp
-  }
-
+  if (temperatureEl) temperatureEl.textContent = weather.displayTemp
   if (weatherDescriptionEl) {
     weatherDescriptionEl.textContent = weather.description
   }
-
-  if (tempHighEl) {
-    tempHighEl.textContent = `${weather.tempHigh}°`
-  }
-
-  if (tempLowEl) {
-    tempLowEl.textContent = `${weather.tempLow}°`
-  }
-
-  const forecast = await getHourlyForecast(
-    latitude,
-    longitude,
-    tz,
-    locale,
-    unit,
-    weather,
-  )
+  if (tempHighEl) tempHighEl.textContent = `${weather.tempHigh}°`
+  if (tempLowEl) tempLowEl.textContent = `${weather.tempLow}°`
 
   setForecastVisible(forecast.length > 0)
   renderTrend(forecast)
   if (forecast.length > 0) {
     renderForecastItems(forecast)
   }
+  clearStatus()
+}
+
+async function loadLiveWeather(
+  latitude: number,
+  longitude: number,
+): Promise<void> {
+  // Look the place up until we know its country (it fails while offline)
+  if (!place?.countryCode) {
+    const { cityName, countryCode } = await getCityInfo(latitude, longitude)
+    if (!place || countryCode) setPlace(cityName, countryCode)
+  }
+
+  const weather = await getCurrentWeather(
+    latitude,
+    longitude,
+    timezone,
+    measurementUnit,
+  )
+  const forecast = await getHourlyForecast(
+    latitude,
+    longitude,
+    timezone,
+    locale,
+    measurementUnit,
+    weather,
+  )
+
+  renderWeather(weather, forecast)
+  saveWeather({
+    latitude,
+    longitude,
+    cityName: place?.cityName ?? '',
+    countryCode: place?.countryCode ?? '',
+    weather,
+    forecast,
+  })
+}
+
+// Show the last weather that loaded successfully, if there is any
+function showSavedWeather(latitude: number, longitude: number): boolean {
+  const saved = loadSavedWeather(latitude, longitude)
+  if (!saved) return false
+
+  if (!place?.countryCode && saved.cityName) {
+    setPlace(saved.cityName, saved.countryCode)
+  }
+  renderWeather(saved.weather, saved.forecast)
+  return true
+}
+
+/** Returns true when live weather loaded */
+async function refreshWeather(
+  latitude: number,
+  longitude: number,
+): Promise<boolean> {
+  try {
+    await loadLiveWeather(latitude, longitude)
+    lastError = null
+    markReady()
+    return true
+  } catch (error) {
+    console.warn('Failed to load weather:', error)
+    lastError = error
+
+    if (showSavedWeather(latitude, longitude)) {
+      markReady()
+    } else if (displayErrors && (isSettingsError(error) || startupTimedOut)) {
+      showStatus(error)
+      markReady()
+    }
+    // With Display Errors off and nothing to show, stay hidden until
+    // weather loads rather than showing an empty screen.
+    return false
+  }
+}
+
+async function runWeatherUpdates(
+  latitude: number,
+  longitude: number,
+): Promise<void> {
+  const loaded = await refreshWeather(latitude, longitude)
+  setTimeout(
+    () => runWeatherUpdates(latitude, longitude),
+    loaded ? REFRESH_MS : RETRY_MS,
+  )
+}
+
+function startStartupTimeout(): void {
+  setTimeout(() => {
+    startupTimedOut = true
+    if (isReady) return
+    showStatus(lastError ?? new WeatherError('offline'))
+    markReady()
+  }, STARTUP_TIMEOUT_MS)
 }
 
 document.addEventListener('DOMContentLoaded', async () => {
@@ -249,47 +335,28 @@ document.addEventListener('DOMContentLoaded', async () => {
   trendChartEl = document.querySelector('[data-trend-chart]')
   trendHighEl = document.querySelector('[data-trend-high]')
   trendLowEl = document.querySelector('[data-trend-low]')
-  const displayErrors = getSetting<string>('display_errors') === 'true'
-  const reportError = createErrorReporter(displayErrors)
+  errorTitleEl = document.querySelector('[data-error-title]')
+  errorMessageEl = document.querySelector('[data-error-message]')
+  displayErrors = getSetting<string>('display_errors') === 'true'
+
+  if (displayErrors) startStartupTimeout()
 
   try {
-    const apiKey = getSetting<string>('openweathermap_api_key')
-    if (!apiKey) {
-      throw new Error(MISSING_API_KEY_ERROR)
-    }
-
     const [latitude, longitude] = getCoordinates()
 
     timezone = await getTimeZone()
     locale = await getLocale()
 
     renderHeader()
+    setInterval(renderHeader, TICK_MS)
     await setupLogo()
 
-    const { cityName, countryCode } = await getCityInfo(latitude, longitude)
-    if (locationEl) {
-      locationEl.textContent = cityName
-      locationEl.className = `now-place ${getPlaceSizeClass(cityName)}`.trim()
-    }
-
-    // Get measurement unit from settings, or auto-detect based on location
-    measurementUnit = resolveMeasurementUnit(countryCode)
-
-    await updateWeatherDisplay(latitude, longitude, timezone, measurementUnit)
-
-    setInterval(renderHeader, TICK_MS)
-
-    // Refresh weather every 15 minutes
-    setInterval(
-      () => {
-        updateWeatherDisplay(latitude, longitude, timezone, measurementUnit)
-      },
-      15 * 60 * 1000,
-    )
+    await runWeatherUpdates(latitude, longitude)
   } catch (error) {
     console.error('Weather app initialization failed:', error)
-    reportError(error)
-  } finally {
-    signalReady()
+    if (displayErrors) {
+      showStatus(error)
+      markReady()
+    }
   }
 })
