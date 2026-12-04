@@ -2,10 +2,12 @@ import { test } from '@playwright/test'
 import {
   captureScreenshot,
   createMockScreenlyForScreenshots,
+  FIXED_SCREENSHOT_DATE,
   RESOLUTIONS,
   setupOpenWeatherMocks,
 } from '@screenly/edge-apps/test/screenshots'
 import {
+  createMetNorwayResponse,
   mockCloudyForecastResponse,
   mockCloudyWeatherResponse,
   mockForecastResponse,
@@ -73,7 +75,17 @@ for (const { width, height } of NO_API_KEY_RESOLUTIONS) {
       height,
       filenamePrefix: 'weather-app-no-api-key',
       screenlyJsContent: screenlyJsContentNoApiKey,
-      setupMocks: async () => {},
+      setupMocks: async (page) => {
+        await page.route('https://api.met.no/**', (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify(
+              createMetNorwayResponse(FIXED_SCREENSHOT_DATE),
+            ),
+          }),
+        )
+      },
     })
   })
 }

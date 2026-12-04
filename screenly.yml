@@ -28,10 +28,11 @@ settings:
   openweathermap_api_key:
     type: secret
     title: Openweathermap API Key
-    optional: false
+    optional: true
     help_text: |
       Enter your OpenWeatherMap API key to access weather data.
       You can get your API key from https://openweathermap.org/api.
+      If left blank or unavailable, the app falls back to MET Norway (api.met.no, no key needed).
     is_global: true
   override_coordinates:
     type: string

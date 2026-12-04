@@ -17,11 +17,8 @@ import {
 } from '@screenly/edge-apps'
 // Side-effect import: registers <auto-scaler> as a custom element
 import '@screenly/edge-apps/components'
-import {
-  getCurrentWeather,
-  getHourlyForecast,
-  MISSING_API_KEY_ERROR,
-} from './weather'
+import { getCurrentWeather, getHourlyForecast } from './weather'
+import { MET_NORWAY_ATTRIBUTION } from './met-norway'
 import type { ForecastItem } from './weather'
 import { updateBackground } from './background'
 import { getPlaceSizeClass } from './place'
@@ -63,6 +60,7 @@ let trendEl: Element | null
 let trendChartEl: SVGSVGElement | null
 let trendHighEl: Element | null
 let trendLowEl: Element | null
+let sourceEl: Element | null
 
 let dateEl: Element | null
 let clockEl: Element | null
@@ -183,6 +181,13 @@ function formatHour(timestamp: number): string {
   return time.dayPeriod ? `${time.hour} ${time.dayPeriod}` : `${time.hour}:00`
 }
 
+// MET Norway's licence (CC BY 4.0) requires crediting them wherever their data is shown
+function renderAttribution(usesMetNorway: boolean): void {
+  if (!sourceEl) return
+  sourceEl.textContent = usesMetNorway ? MET_NORWAY_ATTRIBUTION : ''
+  sourceEl.classList.toggle('is-hidden', !usesMetNorway)
+}
+
 async function updateWeatherDisplay(
   latitude: number,
   longitude: number,
@@ -192,6 +197,7 @@ async function updateWeatherDisplay(
   const weather = await getCurrentWeather(latitude, longitude, tz, unit)
 
   if (!weather) {
+    renderAttribution(false)
     setForecastVisible(false)
     trendEl?.classList.add('is-hidden')
     return
@@ -224,6 +230,10 @@ async function updateWeatherDisplay(
     weather,
   )
 
+  renderAttribution(
+    weather.source === 'met-norway' ||
+      forecast.some((item) => item.source === 'met-norway'),
+  )
   setForecastVisible(forecast.length > 0)
   renderTrend(forecast)
   if (forecast.length > 0) {
@@ -249,15 +259,11 @@ document.addEventListener('DOMContentLoaded', async () => {
   trendChartEl = document.querySelector('[data-trend-chart]')
   trendHighEl = document.querySelector('[data-trend-high]')
   trendLowEl = document.querySelector('[data-trend-low]')
+  sourceEl = document.querySelector('[data-source]')
   const displayErrors = getSetting<string>('display_errors') === 'true'
   const reportError = createErrorReporter(displayErrors)
 
   try {
-    const apiKey = getSetting<string>('openweathermap_api_key')
-    if (!apiKey) {
-      throw new Error(MISSING_API_KEY_ERROR)
-    }
-
     const [latitude, longitude] = getCoordinates()
 
     timezone = await getTimeZone()

@@ -1,10 +1,7 @@
 import '@screenly/edge-apps/test'
 import { describe, test, expect } from 'bun:test'
-import {
-  getCurrentWeather,
-  getHourlyForecast,
-  MISSING_API_KEY_ERROR,
-} from './weather'
+import { getCurrentWeather, getHourlyForecast } from './weather'
+import { clearMetNorwayCache, mapSymbolCode } from './met-norway'
 
 let mockFetchCurrentWeatherData: (
   lat: number,
@@ -106,6 +103,49 @@ function mockFetchResponse(data: object, status = 200) {
   })
 }
 
+// MET Norway response with hourly steps starting at the current hour
+function buildMetNorwayResponse() {
+  const now = Date.now()
+  const hourStart = now - (now % 3600000)
+  return {
+    properties: {
+      timeseries: Array.from({ length: 30 }, (_, i) => ({
+        time: new Date(hourStart + i * 3600000).toISOString(),
+        data: {
+          instant: { details: { air_temperature: 20 + i * 0.1 } },
+          next_1_hours: {
+            summary: { symbol_code: i === 0 ? 'cloudy' : 'lightrain' },
+          },
+        },
+      })),
+    },
+  }
+}
+
+describe('mapSymbolCode', () => {
+  test('maps MET symbol codes to OpenWeatherMap IDs', () => {
+    expect(mapSymbolCode('clearsky_day').weatherId).toBe(800)
+    expect(mapSymbolCode('partlycloudy_night').weatherId).toBe(802)
+    expect(mapSymbolCode('cloudy').weatherId).toBe(804)
+    expect(mapSymbolCode('rain').weatherId).toBe(501)
+    expect(mapSymbolCode('heavysnowshowers_polartwilight').weatherId).toBe(622)
+  })
+
+  test('maps thunder variants', () => {
+    expect(mapSymbolCode('lightrainandthunder').weatherId).toBe(210)
+    expect(mapSymbolCode('rainshowersandthunder_day').weatherId).toBe(211)
+    expect(mapSymbolCode('heavysnowandthunder').weatherId).toBe(212)
+  })
+
+  test('falls back to clear sky for unknown codes', () => {
+    expect(mapSymbolCode('unknown')).toEqual({
+      weatherId: 800,
+      description: 'clear sky',
+    })
+    expect(mapSymbolCode(undefined).weatherId).toBe(800)
+  })
+})
+
 describe('getMeasurementUnitByCountry', () => {
   test('should return imperial for US', () => {
     expect(getMeasurementUnitByCountry('US')).toBe('imperial')
@@ -132,8 +172,10 @@ describe('getMeasurementUnitByCountry', () => {
 })
 
 describe('getCurrentWeather', () => {
-  test('should return null when fetchCurrentWeatherData returns null', async () => {
+  test('should return null when both providers fail', async () => {
+    clearMetNorwayCache()
     mockFetchCurrentWeatherData = async () => null
+    global.fetch = mock(async () => new Response('error', { status: 500 }))
 
     const result = await getCurrentWeather(
       37.39,
@@ -196,6 +238,54 @@ describe('getCurrentWeather', () => {
   })
 })
 
+describe('getCurrentWeather MET Norway fallback', () => {
+  test('uses MET Norway when OpenWeatherMap returns nothing', async () => {
+    clearMetNorwayCache()
+    mockFetchCurrentWeatherData = async () => null
+    mockGetWeatherIcon = () => '/static/images/icons/cloudy.svg'
+    mockFetchResponse(buildMetNorwayResponse())
+
+    const result = await getCurrentWeather(37.39, -122.0812, 'UTC', 'metric')
+
+    expect(result).not.toBeNull()
+    expect(result?.temperature).toBe(20)
+    expect(result?.weatherId).toBe(804)
+    expect(result?.description).toBe('Cloudy')
+    expect(result?.displayTemp).toBe('20°C')
+    expect(result?.source).toBe('met-norway')
+    expect(result?.tempHigh).toBeGreaterThanOrEqual(result!.tempLow)
+    const fetchMock = global.fetch as ReturnType<typeof mock>
+    const url = String(fetchMock.mock.calls[0][0])
+    expect(url).toContain('api.met.no')
+    // Coordinates are limited to 4 decimals per MET Norway terms
+    expect(url).toContain('lat=37.39&lon=-122.0812')
+  })
+
+  test('converts Celsius to Fahrenheit for imperial', async () => {
+    clearMetNorwayCache()
+    mockFetchCurrentWeatherData = async () => null
+    mockFetchResponse(buildMetNorwayResponse())
+
+    const result = await getCurrentWeather(37.39, -122.0812, 'UTC', 'imperial')
+
+    expect(result?.temperature).toBe(68)
+    expect(result?.displayTemp).toBe('68°F')
+  })
+
+  test('limits coordinates to 4 decimals', async () => {
+    clearMetNorwayCache()
+    mockFetchCurrentWeatherData = async () => null
+    mockFetchResponse(buildMetNorwayResponse())
+
+    await getCurrentWeather(37.3893889, -122.0832101, 'UTC', 'metric')
+
+    const fetchMock = global.fetch as ReturnType<typeof mock>
+    expect(String(fetchMock.mock.calls[0][0])).toContain(
+      'lat=37.3894&lon=-122.0832',
+    )
+  })
+})
+
 describe('getHourlyForecast', () => {
   const mockCurrentWeather = {
     temperature: 58,
@@ -206,22 +296,8 @@ describe('getHourlyForecast', () => {
     iconSrc: '/static/images/icons/clear.svg',
     iconAlt: 'clear sky',
     displayTemp: '58°F',
+    source: 'openweathermap' as const,
   }
-
-  test('should throw when no API key is provided', async () => {
-    mockGetSetting = () => undefined
-
-    await expect(
-      getHourlyForecast(
-        37.39,
-        -122.0812,
-        'America/Los_Angeles',
-        'en',
-        'imperial',
-        mockCurrentWeather,
-      ),
-    ).rejects.toThrow(MISSING_API_KEY_ERROR)
-  })
 
   test('should prepend current weather as NOW and return forecast items', async () => {
     setupForecastMocks()
@@ -254,7 +330,8 @@ describe('getHourlyForecast', () => {
     expect(result[3].temperature).toBe(57)
   })
 
-  test('should return empty array when API responds with error', async () => {
+  test('should return empty array when both providers fail', async () => {
+    clearMetNorwayCache()
     setupForecastMocks()
     global.fetch = mock(async () => {
       return new Response('Not Found', {
@@ -273,5 +350,81 @@ describe('getHourlyForecast', () => {
     )
 
     expect(result).toEqual([])
+  })
+})
+
+describe('getHourlyForecast MET Norway fallback', () => {
+  const currentWeather = {
+    temperature: 20,
+    tempHigh: 22,
+    tempLow: 15,
+    weatherId: 804,
+    description: 'Cloudy',
+    iconSrc: '/static/images/icons/cloudy.svg',
+    iconAlt: 'cloudy',
+    displayTemp: '20°C',
+    source: 'met-norway' as const,
+  }
+
+  test('uses MET Norway when no API key is provided', async () => {
+    clearMetNorwayCache()
+    mockGetSetting = () => undefined
+    mockGetWeatherIcon = () => '/static/images/icons/rainy.svg'
+    mockFetchResponse(buildMetNorwayResponse())
+
+    const result = await getHourlyForecast(
+      37.39,
+      -122.0812,
+      'UTC',
+      'en',
+      'metric',
+      currentWeather,
+    )
+
+    // NOW + 7 forecast entries, 3 hours apart
+    expect(result).toHaveLength(8)
+    expect(result[0].timeLabel).toBe('NOW')
+    expect(result[1].iconAlt).toBe('light rain')
+    expect(result[1].source).toBe('met-norway')
+    expect(result[2].timestamp - result[1].timestamp).toBe(3 * 3600 * 1000)
+    const fetchMock = global.fetch as ReturnType<typeof mock>
+    expect(String(fetchMock.mock.calls[0][0])).toContain('api.met.no')
+  })
+
+  test('falls back when OpenWeatherMap responds with error', async () => {
+    clearMetNorwayCache()
+    setupForecastMocks()
+    const metNorway = buildMetNorwayResponse()
+    global.fetch = mock(async (url: string | URL | Request) => {
+      if (String(url).includes('api.met.no')) {
+        return new Response(JSON.stringify(metNorway), { status: 200 })
+      }
+      return new Response('Not Found', { status: 404, statusText: 'Not Found' })
+    })
+
+    const result = await getHourlyForecast(
+      37.39,
+      -122.0812,
+      'UTC',
+      'en',
+      'imperial',
+      currentWeather,
+    )
+
+    expect(result).toHaveLength(8)
+    expect(result[1].temperature).toBe(68)
+  })
+
+  test('reuses the cached response until it expires', async () => {
+    clearMetNorwayCache()
+    mockGetSetting = () => undefined
+    mockFetchCurrentWeatherData = async () => null
+    mockFetchResponse(buildMetNorwayResponse())
+
+    await getCurrentWeather(37.39, -122.0812, 'UTC', 'metric')
+    await getHourlyForecast(37.39, -122.0812, 'UTC', 'en', 'metric', null)
+
+    const fetchMock = global.fetch as ReturnType<typeof mock>
+    expect(fetchMock.mock.calls).toHaveLength(1)
   })
 })
