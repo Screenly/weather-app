@@ -60,6 +60,8 @@ let displayErrors = false
 let isReady = false
 let startupTimedOut = false
 let lastError: unknown = null
+let isUpdating = false
+let nextUpdate: ReturnType<typeof setTimeout> | undefined
 
 function setForecastVisible(visible: boolean) {
   forecastCardEl?.classList.toggle('is-hidden', !visible)
@@ -189,6 +191,7 @@ async function loadLiveWeather(
     longitude,
     cityName: place?.cityName ?? '',
     countryCode: place?.countryCode ?? '',
+    unit: measurementUnit,
     weather,
     forecast,
   })
@@ -196,7 +199,7 @@ async function loadLiveWeather(
 
 // Show the last weather that loaded successfully, if there is any
 function showSavedWeather(latitude: number, longitude: number): boolean {
-  const saved = loadSavedWeather(latitude, longitude)
+  const saved = loadSavedWeather(latitude, longitude, measurementUnit)
   if (!saved) return false
 
   if (!place?.countryCode && saved.cityName) {
@@ -236,9 +239,12 @@ async function runWeatherUpdates(
   latitude: number,
   longitude: number,
 ): Promise<void> {
+  clearTimeout(nextUpdate)
+  isUpdating = true
   const loaded = await refreshWeather(latitude, longitude)
+  isUpdating = false
   consecutiveFailures = loaded ? 0 : consecutiveFailures + 1
-  setTimeout(
+  nextUpdate = setTimeout(
     () => runWeatherUpdates(latitude, longitude),
     getNextUpdateDelay(loaded ? null : lastError, consecutiveFailures),
   )
@@ -284,6 +290,12 @@ document.addEventListener('DOMContentLoaded', async () => {
     renderHeader()
     setInterval(renderHeader, TICK_MS)
     await setupLogo()
+
+    // Retry as soon as the browser reports it's back online. The 1-minute
+    // offline retry still runs, since "online" can mean only the local network.
+    window.addEventListener('online', () => {
+      if (lastError && !isUpdating) runWeatherUpdates(latitude, longitude)
+    })
 
     await runWeatherUpdates(latitude, longitude)
   } catch (error) {

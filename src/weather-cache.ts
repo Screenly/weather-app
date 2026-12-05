@@ -1,4 +1,8 @@
-import { readEdgeAppCache, writeEdgeAppCache } from '@screenly/edge-apps'
+import {
+  readEdgeAppCache,
+  writeEdgeAppCache,
+  type MeasurementUnit,
+} from '@screenly/edge-apps'
 import type { CurrentWeatherData, ForecastItem } from './weather'
 
 const NAMESPACE = 'weather-app'
@@ -13,6 +17,8 @@ export interface SavedWeather {
   longitude: number
   cityName: string
   countryCode: string
+  // Temperatures are stored already converted, so they only fit this unit
+  unit: MeasurementUnit
   weather: CurrentWeatherData
   forecast: ForecastItem[]
 }
@@ -22,12 +28,13 @@ export function saveWeather(entry: Omit<SavedWeather, 'savedAt'>): void {
 }
 
 /**
- * Saved weather for these coordinates, or null if there is none or it is too
- * old. Forecast hours that have already passed are dropped.
+ * Saved weather for these coordinates and unit, or null if there is none or
+ * it is too old. Forecast hours that have already passed are dropped.
  */
 export function loadSavedWeather(
   latitude: number,
   longitude: number,
+  unit: MeasurementUnit,
   now = Date.now(),
 ): SavedWeather | null {
   const saved = readEdgeAppCache<SavedWeather>(NAMESPACE, KEY)
@@ -38,6 +45,7 @@ export function loadSavedWeather(
     !Array.isArray(saved.forecast) ||
     saved.latitude !== latitude ||
     saved.longitude !== longitude ||
+    saved.unit !== unit ||
     now - saved.savedAt > MAX_SAVED_AGE_MS
   ) {
     return null
