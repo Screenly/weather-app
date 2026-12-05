@@ -161,9 +161,8 @@ async function loadLiveWeather(
   latitude: number,
   longitude: number,
 ): Promise<void> {
-  // Look the place up (until we know its country) alongside the weather.
-  // It's optional: a failure here must never stop the weather from loading.
-  // The unit doesn't wait for it: it already comes from the offline lookup.
+  // Look the place up until we know its country. It's optional: a failure
+  // here must never stop the weather from loading.
   const cityLookup = place?.countryCode
     ? Promise.resolve()
     : withTimeout(getCityInfo(latitude, longitude)).then(
@@ -177,6 +176,9 @@ async function loadLiveWeather(
         },
       )
 
+  // The unit comes from the country. When the offline lookup already found
+  // it, the city lookup runs alongside the weather; otherwise wait for it.
+  if (!deviceCountry) await cityLookup
   const unit = measurementUnit
   const weather = await getCurrentWeather(latitude, longitude, timezone, unit)
   const forecast = await getHourlyForecast(
