@@ -13,6 +13,7 @@ import {
   type MetNorwayTimestep,
 } from './met-norway'
 import { pickReportedError, WeatherError } from './weather-error'
+import { fetchWithTimeout } from './request'
 
 export { WeatherError, type WeatherErrorKind } from './weather-error'
 
@@ -87,15 +88,9 @@ async function getOpenWeatherMapCurrentWeather(
 ): Promise<CurrentWeatherData> {
   const apiKey = getApiKey()
 
-  let response: Response
-  try {
-    response = await fetch(
-      `https://api.openweathermap.org/data/2.5/weather?lat=${lat}&lon=${lng}&units=${unit}&appid=${apiKey}`,
-    )
-  } catch (error) {
-    // fetch only rejects when the request could not be made at all
-    throw new WeatherError('offline', String(error))
-  }
+  const response = await fetchWithTimeout(
+    `https://api.openweathermap.org/data/2.5/weather?lat=${lat}&lon=${lng}&units=${unit}&appid=${apiKey}`,
+  )
 
   if (!response.ok) throw errorForStatus(response)
 
@@ -195,13 +190,12 @@ export async function getHourlyForecast(
   unit: MeasurementUnit,
   currentWeather: CurrentWeatherData | null,
 ): Promise<ForecastItem[]> {
-  let forecastItems = await getOpenWeatherMapForecast(
-    lat,
-    lng,
-    tz,
-    locale,
-    unit,
-  )
+  // If OpenWeatherMap just failed for current weather, its forecast will
+  // most likely fail too, so don't wait for it again
+  let forecastItems =
+    currentWeather?.source === 'met-norway'
+      ? []
+      : await getOpenWeatherMapForecast(lat, lng, tz, locale, unit)
   if (forecastItems.length === 0) {
     forecastItems = await getMetNorwayForecast(lat, lng, tz, locale, unit)
   }
@@ -258,7 +252,7 @@ async function getOpenWeatherMapForecast(
   if (!apiKey) return []
 
   try {
-    const response = await fetch(
+    const response = await fetchWithTimeout(
       `https://api.openweathermap.org/data/2.5/forecast?lat=${lat}&lon=${lng}&units=${unit}&cnt=${FORECAST_ITEMS}&appid=${apiKey}`,
     )
 

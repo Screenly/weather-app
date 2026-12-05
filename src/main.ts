@@ -8,6 +8,7 @@ import {
   signalReady,
   getSetting,
   getCityInfo,
+  getMetadata,
   resolveMeasurementUnit,
   setupBrandingLogo,
   setupErrorHandling,
@@ -27,6 +28,7 @@ import { renderForecastItems, renderTrend } from './render'
 import { getNextUpdateDelay } from './retry'
 import { getCountryCodeOffline } from './country'
 import { getCoordinates } from './coordinates'
+import { withTimeout } from './request'
 
 const TICK_MS = 30 * 1000
 // With Display Errors on, how long to wait for weather before showing a status
@@ -159,39 +161,41 @@ async function loadLiveWeather(
   latitude: number,
   longitude: number,
 ): Promise<void> {
-  // Look the place up until we know its country. It's optional: a failure
-  // here must never stop the weather (or its fallback) from loading.
-  if (!place?.countryCode) {
-    try {
-      const { cityName, countryCode } = await getCityInfo(latitude, longitude)
-      if (!place || countryCode) setPlace(cityName, countryCode)
-    } catch (error) {
-      console.warn('City lookup failed, loading weather anyway:', error)
-    }
-  }
+  // Look the place up (until we know its country) alongside the weather.
+  // It's optional: a failure here must never stop the weather from loading.
+  // The unit doesn't wait for it: it already comes from the offline lookup.
+  const cityLookup = place?.countryCode
+    ? Promise.resolve()
+    : withTimeout(getCityInfo(latitude, longitude)).then(
+        ({ cityName, countryCode }) => {
+          if (!place || countryCode) setPlace(cityName, countryCode)
+        },
+        (error) => {
+          console.warn('City lookup failed:', error)
+          // Same fallback getCityInfo uses when its request fails
+          if (!place) setPlace(getMetadata().location ?? '', '')
+        },
+      )
 
-  const weather = await getCurrentWeather(
-    latitude,
-    longitude,
-    timezone,
-    measurementUnit,
-  )
+  const unit = measurementUnit
+  const weather = await getCurrentWeather(latitude, longitude, timezone, unit)
   const forecast = await getHourlyForecast(
     latitude,
     longitude,
     timezone,
     locale,
-    measurementUnit,
+    unit,
     weather,
   )
-
   renderWeather(weather, forecast)
+  // setPlace shows the city as soon as it arrives; save it with the weather
+  await cityLookup
   saveWeather({
     latitude,
     longitude,
     cityName: place?.cityName ?? '',
     countryCode: place?.countryCode ?? '',
-    unit: measurementUnit,
+    unit,
     weather,
     forecast,
   })

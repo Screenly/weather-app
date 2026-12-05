@@ -1,5 +1,6 @@
 import type { MeasurementUnit } from '@screenly/edge-apps'
 import { WeatherError } from './weather-error'
+import { fetchWithTimeout } from './request'
 
 /**
  * MET Norway Locationforecast 2.0 (https://api.met.no) is a free weather API
@@ -140,12 +141,9 @@ export async function fetchMetNorway(
     return cache.data
   }
 
-  let response: Response
-  try {
-    response = await fetch(`${MET_NORWAY_URL}?lat=${latitude}&lon=${longitude}`)
-  } catch (error) {
-    throw new WeatherError('offline', String(error))
-  }
+  const response = await fetchWithTimeout(
+    `${MET_NORWAY_URL}?lat=${latitude}&lon=${longitude}`,
+  )
 
   if (!response.ok) {
     throw new WeatherError(

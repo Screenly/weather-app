@@ -246,6 +246,24 @@ describe('getCurrentWeather when OpenWeatherMap fails and MET Norway works', () 
     expect(result.description).toBe('Cloudy')
   })
 
+  test('OpenWeatherMap timed out: uses MET Norway', async () => {
+    mockGetSetting = <T>() => 'key' as T
+    clearMetNorwayCache()
+    const met = json(buildMetNorwayResponse())
+    setFetch(async (url) => {
+      if (String(url).includes('api.met.no')) return met() as Response
+      throw new DOMException('The operation was aborted', 'AbortError')
+    })
+
+    const result = await getCurrentWeather(1, 2, 'UTC', 'metric')
+
+    expect(result.source).toBe('met-norway')
+    // Both requests can be aborted by the timeout
+    for (const call of fetchCalls()) {
+      expect((call[1] as RequestInit).signal).toBeInstanceOf(AbortSignal)
+    }
+  })
+
   test('converts Celsius to Fahrenheit for imperial', async () => {
     mockGetSetting = () => undefined
     mockApis(offline, json(buildMetNorwayResponse()))
