@@ -15,7 +15,7 @@ settings:
     help_text:
       properties:
         advanced: true
-        help_text: For debugging purposes to display errors on the screen.
+        help_text: Show a short status on screen (such as no internet connection or an API key problem) when weather can't be loaded. When off, the app waits until weather is available.
         type: boolean
       schema_version: 1
   enable_analytics:
@@ -28,10 +28,11 @@ settings:
   openweathermap_api_key:
     type: secret
     title: Openweathermap API Key
-    optional: false
+    optional: true
     help_text: |
       Enter your OpenWeatherMap API key to access weather data.
       You can get your API key from https://openweathermap.org/api.
+      If left blank or unavailable, the app falls back to MET Norway (api.met.no, no key needed).
     is_global: true
   override_coordinates:
     type: string
