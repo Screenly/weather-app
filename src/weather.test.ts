@@ -334,3 +334,32 @@ describe('filterUpcomingForecast', () => {
     ])
   })
 })
+
+describe('OpenWeatherMap replies that are not JSON', () => {
+  function mockTextResponse(replyText: string) {
+    global.fetch = mock(async () => new Response(replyText, { status: 200 }))
+  }
+
+  test('test_getCurrentWeather__when_reply_is_long_html__should_throw_with_first_1024_characters', async () => {
+    setupApiKey()
+    mockTextResponse('<!DOCTYPE html>' + 'x'.repeat(2000))
+    const expectedMessage = await Bun.file(
+      new URL('./fixtures/not-json-reply-error.txt', import.meta.url),
+    ).text()
+
+    await expect(getCurrentWeather(37.39, -122.0812)).rejects.toThrow(
+      new Error(expectedMessage),
+    )
+  })
+
+  test('test_getCurrentWeather__when_reply_is_empty__should_throw_without_reply', async () => {
+    setupApiKey()
+    mockTextResponse('')
+
+    await expect(getCurrentWeather(37.39, -122.0812)).rejects.toThrow(
+      new Error(
+        'OpenWeatherMap current weather for 37.39,-122.0812 sent a reply that is not JSON',
+      ),
+    )
+  })
+})

@@ -57,7 +57,26 @@ async function fetchOpenWeatherMapReply(
       `OpenWeatherMap ${description} for ${lat},${lng} failed with HTTP ${response.status}: ${text}`,
     )
   }
-  return { text, json: JSON.parse(text) }
+  return { text, json: parseReplyJson(text, description, lat, lng) }
+}
+
+const NOT_JSON_REPLY_EXCERPT_LENGTH = 1024
+
+function parseReplyJson(
+  text: string,
+  description: string,
+  lat: number,
+  lng: number,
+): unknown {
+  try {
+    return JSON.parse(text)
+  } catch {
+    const notJsonMessage = `OpenWeatherMap ${description} for ${lat},${lng} sent a reply that is not JSON`
+    if (!text) throw new Error(notJsonMessage)
+    throw new Error(
+      `${notJsonMessage}: ${text.slice(0, NOT_JSON_REPLY_EXCERPT_LENGTH)}`,
+    )
+  }
 }
 
 export async function getCurrentWeather(
