@@ -147,14 +147,17 @@ function renderHeader(timezone: string, locale: string): void {
   clockEl.textContent = `${time.hour}:${time.minute}${period}`
 }
 
-async function setupLogo(): Promise<void> {
+/** Resolves once the logo is drawn, or hidden because it failed to load */
+async function showLogo(): Promise<void> {
   if (!logoEl) return
 
-  logoEl.onerror = () => {
-    console.error('Failed to load branding logo')
-    logoEl?.classList.add('is-hidden')
-  }
   logoEl.src = await setupBrandingLogo()
+  try {
+    await logoEl.decode()
+  } catch (error) {
+    console.error('Failed to load branding logo %s: %s', logoEl.src, error)
+    logoEl.classList.add('is-hidden')
+  }
 }
 
 function renderTrend(items: ForecastItem[], place: Place): void {
@@ -186,7 +189,6 @@ function formatHour(timestamp: number, place: Place): string {
 async function refreshWeather(place: Place) {
   const snapshot = await loadWeather(place)
   renderWeather(snapshot, place)
-  signalReady()
 }
 
 function renderWeather({ weather, forecast }: WeatherSnapshot, place: Place) {
@@ -247,8 +249,8 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   renderHeader(timezone, locale)
   setInterval(() => renderHeader(timezone, locale), TICK_MS)
-  // Not awaited: the logo download must not delay the weather
-  setupLogo()
+  // Downloads alongside the weather; awaited before signalling ready
+  const logoShown = showLogo()
 
   // The weather request needs the unit, which comes from the country
   const { cityName, countryCode } = await cityInfoRequest
@@ -269,4 +271,6 @@ document.addEventListener('DOMContentLoaded', async () => {
   // Refresh weather every 15 minutes
   setInterval(() => refreshWeather(place), 15 * 60 * 1000)
   await refreshWeather(place)
+  await logoShown
+  signalReady()
 })
