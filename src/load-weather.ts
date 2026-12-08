@@ -19,6 +19,7 @@ export interface Place {
   longitude: number
   timezone: string
   locale: string
+  /** Unit to show temperatures in; the weather itself is fetched and saved in Celsius */
   unit: MeasurementUnit
 }
 
@@ -34,25 +35,19 @@ export interface WeatherSnapshot {
  * panic overlay when Display Errors is on.
  */
 export async function loadWeather(place: Place): Promise<WeatherSnapshot> {
-  const savedWeatherKey = `${place.latitude},${place.longitude},${place.unit}`
+  const savedWeatherKey = `${place.latitude},${place.longitude}`
   try {
     if (!getSetting<string>('openweathermap_api_key')) {
       throw new Error(MISSING_API_KEY_ERROR)
     }
 
     const [weather, laterForecast] = await Promise.all([
-      getCurrentWeather(
-        place.latitude,
-        place.longitude,
-        place.timezone,
-        place.unit,
-      ),
+      getCurrentWeather(place.latitude, place.longitude, place.timezone),
       getHourlyForecast(
         place.latitude,
         place.longitude,
         place.timezone,
         place.locale,
-        place.unit,
       ),
     ])
     if (!weather) {
@@ -68,7 +63,6 @@ export async function loadWeather(place: Place): Promise<WeatherSnapshot> {
       timeLabel: 'NOW',
       timePeriod: undefined,
       timestamp: Date.now(),
-      displayTemp: `${weather.temperature}°`,
     }
     const forecast = [nowForecast, ...laterForecast]
     const snapshot = { weather, forecast }

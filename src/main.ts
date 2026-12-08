@@ -15,10 +15,11 @@ import {
   setupErrorHandling,
   setupSentry,
   setupTheme,
+  type MeasurementUnit,
 } from '@screenly/edge-apps'
 // Side-effect import: registers <auto-scaler> as a custom element
 import '@screenly/edge-apps/components'
-import type { ForecastItem } from './weather'
+import { convertCelsius, type ForecastItem } from './weather'
 import { loadWeather, type Place, type WeatherSnapshot } from './load-weather'
 import { updateBackground } from './background'
 import { getPlaceSizeClass } from './place'
@@ -26,6 +27,11 @@ import { buildGraphShape } from './graph'
 import { drawTrend } from './trend'
 
 const TICK_MS = 30 * 1000
+
+const TEMPERATURE_SYMBOLS: Record<MeasurementUnit, string> = {
+  metric: '°C',
+  imperial: '°F',
+}
 
 // DOM elements
 let locationEl: Element | null
@@ -63,7 +69,7 @@ function setForecastVisible(visible: boolean) {
   forecastCardEl?.classList.toggle('is-hidden', !visible)
 }
 
-function renderForecastItems(items: ForecastItem[]) {
+function renderForecastItems(items: ForecastItem[], unit: MeasurementUnit) {
   if (!forecastItemsEl) return
 
   const template = document.getElementById(
@@ -79,7 +85,9 @@ function renderForecastItems(items: ForecastItem[]) {
     if (!itemEl) continue
 
     const tempEl = itemEl.querySelector('.forecast-item-temp')
-    if (tempEl) tempEl.textContent = item.displayTemp
+    if (tempEl) {
+      tempEl.textContent = `${convertCelsius(item.temperature, unit)}°`
+    }
 
     const iconEl = itemEl.querySelector(
       '.forecast-item-icon',
@@ -131,7 +139,7 @@ async function setupLogo(): Promise<void> {
 function renderTrend(items: ForecastItem[], place: Place): void {
   const shape = buildGraphShape(
     items.map((item) => ({
-      temperature: item.temperature,
+      temperature: convertCelsius(item.temperature, place.unit),
       timestamp: item.timestamp,
     })),
   )
@@ -164,7 +172,7 @@ function renderWeather({ weather, forecast }: WeatherSnapshot, place: Place) {
   updateBackground(weather.weatherId)
 
   if (temperatureEl) {
-    temperatureEl.textContent = weather.displayTemp
+    temperatureEl.textContent = `${convertCelsius(weather.temperature, place.unit)}${TEMPERATURE_SYMBOLS[place.unit]}`
   }
 
   if (weatherDescriptionEl) {
@@ -172,17 +180,17 @@ function renderWeather({ weather, forecast }: WeatherSnapshot, place: Place) {
   }
 
   if (tempHighEl) {
-    tempHighEl.textContent = `${weather.tempHigh}°`
+    tempHighEl.textContent = `${convertCelsius(weather.tempHigh, place.unit)}°`
   }
 
   if (tempLowEl) {
-    tempLowEl.textContent = `${weather.tempLow}°`
+    tempLowEl.textContent = `${convertCelsius(weather.tempLow, place.unit)}°`
   }
 
   setForecastVisible(forecast.length > 0)
   renderTrend(forecast, place)
   if (forecast.length > 0) {
-    renderForecastItems(forecast)
+    renderForecastItems(forecast, place.unit)
   }
 }
 

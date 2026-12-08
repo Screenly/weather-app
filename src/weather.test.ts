@@ -1,6 +1,6 @@
 import '@screenly/edge-apps/test'
 import { describe, test, expect } from 'bun:test'
-import { getCurrentWeather, getHourlyForecast } from './weather'
+import { convertCelsius, getCurrentWeather, getHourlyForecast } from './weather'
 
 let mockFetchCurrentWeatherData: (
   lat: number,
@@ -135,37 +135,43 @@ describe('getCurrentWeather', () => {
       37.39,
       -122.0812,
       'America/Los_Angeles',
-      'imperial',
     )
 
     expect(result).toBeNull()
   })
 
-  test('should return weather data with imperial units', async () => {
-    mockFetchCurrentWeatherData = async () => ({
-      temperature: 58,
-      tempHigh: 61,
-      tempLow: 55,
-      weatherId: 800,
-      description: 'clear sky',
-      iconSrc: '/static/images/icons/clear.svg',
-      iconAlt: 'clear sky',
-      unit: 'imperial',
-    })
+  test('test_getCurrentWeather__when_called__should_request_celsius', async () => {
+    const requestedUnits: string[] = []
+    mockFetchCurrentWeatherData = async (_lat, _lng, _tz, unit) => {
+      requestedUnits.push(unit)
+      return {
+        temperature: 15,
+        tempHigh: 18,
+        tempLow: 12,
+        weatherId: 800,
+        description: 'clear sky',
+        iconSrc: '/static/images/icons/clear.svg',
+        iconAlt: 'clear sky',
+        unit: 'metric',
+      }
+    }
 
     const result = await getCurrentWeather(
       37.39,
       -122.0812,
       'America/Los_Angeles',
-      'imperial',
     )
 
-    expect(result).not.toBeNull()
-    expect(result?.temperature).toBe(58)
-    expect(result?.tempHigh).toBe(61)
-    expect(result?.tempLow).toBe(55)
-    expect(result?.displayTemp).toBe('58°F')
-    expect(result?.description).toBe('Clear sky')
+    expect(requestedUnits).toEqual(['metric'])
+    expect(result).toEqual({
+      temperature: 15,
+      tempHigh: 18,
+      tempLow: 12,
+      weatherId: 800,
+      description: 'Clear sky',
+      iconSrc: '/static/images/icons/clear.svg',
+      iconAlt: 'clear sky',
+    })
   })
 
   test('should capitalize description', async () => {
@@ -184,11 +190,9 @@ describe('getCurrentWeather', () => {
       37.39,
       -122.0812,
       'America/Los_Angeles',
-      'metric',
     )
 
     expect(result?.description).toBe('Scattered clouds')
-    expect(result?.displayTemp).toBe('15°C')
   })
 })
 
@@ -197,13 +201,7 @@ describe('getHourlyForecast', () => {
     mockGetSetting = () => undefined
 
     await expect(
-      getHourlyForecast(
-        37.39,
-        -122.0812,
-        'America/Los_Angeles',
-        'en',
-        'imperial',
-      ),
+      getHourlyForecast(37.39, -122.0812, 'America/Los_Angeles', 'en'),
     ).rejects.toThrow(
       new Error(
         'getHourlyForecast needs an OpenWeatherMap API key; check it before calling',
@@ -220,14 +218,16 @@ describe('getHourlyForecast', () => {
       -122.0812,
       'America/Los_Angeles',
       'en',
-      'imperial',
     )
 
+    expect((global.fetch as ReturnType<typeof mock>).mock.calls[0][0]).toBe(
+      'https://api.openweathermap.org/data/2.5/forecast?lat=37.39&lon=-122.0812&units=metric&cnt=7&appid=test-api-key',
+    )
     expect(result).toHaveLength(3)
-    expect(result[0].temperature).toBe(60)
+    expect(result[0].temperature).toBe(60.08)
     expect(result[0].timeLabel).not.toBe('NOW')
-    expect(result[1].temperature).toBe(60)
-    expect(result[2].temperature).toBe(57)
+    expect(result[1].temperature).toBe(59.72)
+    expect(result[2].temperature).toBe(56.71)
   })
 
   test('should return empty array when API responds with error', async () => {
@@ -244,9 +244,18 @@ describe('getHourlyForecast', () => {
       -122.0812,
       'America/Los_Angeles',
       'en',
-      'imperial',
     )
 
     expect(result).toEqual([])
+  })
+})
+
+describe('convertCelsius', () => {
+  test('test_convertCelsius__when_metric__should_round_celsius', () => {
+    expect(convertCelsius(11.6, 'metric')).toBe(12)
+  })
+
+  test('test_convertCelsius__when_imperial__should_return_rounded_fahrenheit', () => {
+    expect(convertCelsius(11.67, 'imperial')).toBe(53)
   })
 })

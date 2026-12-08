@@ -30,7 +30,7 @@ export const mockGeocodingResponse = [
 ]
 
 /**
- * Mock OpenWeather API response for current weather (Mountain View, light rain, 53°F)
+ * Mock OpenWeather API response for current weather (Mountain View, light rain, 11.67°C)
  */
 export const mockWeatherResponse = {
   coord: {
@@ -47,10 +47,10 @@ export const mockWeatherResponse = {
   ],
   base: 'stations',
   main: {
-    temp: 53,
-    feels_like: 51.2,
-    temp_min: 50.5,
-    temp_max: 55.8,
+    temp: 11.67,
+    feels_like: 10.67,
+    temp_min: 10.28,
+    temp_max: 13.22,
     pressure: 1010,
     humidity: 88,
     sea_level: 1010,
@@ -90,10 +90,10 @@ export const mockForecastResponse = {
     {
       dt: 1771459200,
       main: {
-        temp: 49.87,
-        feels_like: 46.83,
-        temp_min: 46.44,
-        temp_max: 49.87,
+        temp: 9.93,
+        feels_like: 8.24,
+        temp_min: 8.02,
+        temp_max: 9.93,
         pressure: 1014,
         sea_level: 1014,
         grnd_level: 993,
@@ -129,10 +129,10 @@ export const mockForecastResponse = {
     {
       dt: 1771470000,
       main: {
-        temp: 47.84,
-        feels_like: 46.45,
-        temp_min: 43.79,
-        temp_max: 47.84,
+        temp: 8.8,
+        feels_like: 8.03,
+        temp_min: 6.55,
+        temp_max: 8.8,
         pressure: 1014,
         sea_level: 1014,
         grnd_level: 993,
@@ -168,10 +168,10 @@ export const mockForecastResponse = {
     {
       dt: 1771480800,
       main: {
-        temp: 44.76,
-        feels_like: 41.34,
-        temp_min: 42.21,
-        temp_max: 44.76,
+        temp: 7.09,
+        feels_like: 5.19,
+        temp_min: 5.67,
+        temp_max: 7.09,
         pressure: 1014,
         sea_level: 1014,
         grnd_level: 992,
@@ -207,10 +207,10 @@ export const mockForecastResponse = {
     {
       dt: 1771491600,
       main: {
-        temp: 43.27,
-        feels_like: 40.98,
-        temp_min: 43.27,
-        temp_max: 43.27,
+        temp: 6.26,
+        feels_like: 4.99,
+        temp_min: 6.26,
+        temp_max: 6.26,
         pressure: 1011,
         sea_level: 1011,
         grnd_level: 989,
@@ -246,10 +246,10 @@ export const mockForecastResponse = {
     {
       dt: 1771502400,
       main: {
-        temp: 41.13,
-        feels_like: 33.84,
-        temp_min: 41.13,
-        temp_max: 41.13,
+        temp: 5.07,
+        feels_like: 1.02,
+        temp_min: 5.07,
+        temp_max: 5.07,
         pressure: 1007,
         sea_level: 1007,
         grnd_level: 985,
@@ -285,10 +285,10 @@ export const mockForecastResponse = {
     {
       dt: 1771513200,
       main: {
-        temp: 47.82,
-        feels_like: 42.6,
-        temp_min: 47.82,
-        temp_max: 47.82,
+        temp: 8.79,
+        feels_like: 5.89,
+        temp_min: 8.79,
+        temp_max: 8.79,
         pressure: 1003,
         sea_level: 1003,
         grnd_level: 981,
@@ -324,10 +324,10 @@ export const mockForecastResponse = {
     {
       dt: 1771524000,
       main: {
-        temp: 44.64,
-        feels_like: 38.43,
-        temp_min: 44.64,
-        temp_max: 44.64,
+        temp: 7.02,
+        feels_like: 3.57,
+        temp_min: 7.02,
+        temp_max: 7.02,
         pressure: 1009,
         sea_level: 1009,
         grnd_level: 987,
@@ -433,10 +433,10 @@ export const mockSunnyWeatherResponse = createWeatherResponse(
     icon: '01d',
   },
   {
-    temp: 72,
-    feels_like: 71,
-    temp_min: 64,
-    temp_max: 76,
+    temp: 22.22,
+    feels_like: 21.67,
+    temp_min: 17.78,
+    temp_max: 24.44,
     humidity: 42,
   },
   5,
@@ -449,7 +449,7 @@ export const mockSunnyForecastResponse = createForecastResponse(
     description: 'clear sky',
     icon: '01d',
   },
-  18,
+  10,
   8,
 )
 
@@ -461,10 +461,10 @@ export const mockCloudyWeatherResponse = createWeatherResponse(
     icon: '04d',
   },
   {
-    temp: 61,
-    feels_like: 59.5,
-    temp_min: 57,
-    temp_max: 64,
+    temp: 16.11,
+    feels_like: 15.28,
+    temp_min: 13.89,
+    temp_max: 17.78,
     humidity: 70,
   },
   92,
@@ -477,7 +477,7 @@ export const mockCloudyForecastResponse = createForecastResponse(
     description: 'overcast clouds',
     icon: '04d',
   },
-  8,
+  4.44,
   88,
 )
 
@@ -489,10 +489,10 @@ export const mockSnowWeatherResponse = createWeatherResponse(
     icon: '13d',
   },
   {
-    temp: 28,
-    feels_like: 22,
-    temp_min: 24,
-    temp_max: 31,
+    temp: -2.22,
+    feels_like: -5.56,
+    temp_min: -4.44,
+    temp_max: -0.56,
     humidity: 85,
   },
   100,
@@ -505,6 +505,6 @@ export const mockSnowForecastResponse = createForecastResponse(
     description: 'snow',
     icon: '13d',
   },
-  -22,
+  -12.22,
   100,
 )

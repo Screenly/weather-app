@@ -51,7 +51,6 @@ const OSLO_SNAPSHOT = {
     iconAlt: 'clear sky',
     tempHigh: 14,
     tempLow: 9,
-    displayTemp: '12°C',
   },
   forecast: [
     {
@@ -61,7 +60,6 @@ const OSLO_SNAPSHOT = {
       timeLabel: 'NOW',
       timePeriod: undefined,
       timestamp: 1765195200000,
-      displayTemp: '12°',
     },
   ],
 }
@@ -81,10 +79,7 @@ function loadOsloWeather() {
 }
 
 function saveOsloSnapshot() {
-  localStorage.setItem(
-    'weather:59.9139,10.7522,metric',
-    JSON.stringify(OSLO_SNAPSHOT),
-  )
+  localStorage.setItem('weather:59.9139,10.7522', JSON.stringify(OSLO_SNAPSHOT))
 }
 
 let forecastRequestUrls: string[] = []
@@ -134,7 +129,7 @@ describe('loadWeather', () => {
 
     expect(weather).toEqual(OSLO_SNAPSHOT)
     expect(
-      JSON.parse(localStorage.getItem('weather:59.9139,10.7522,metric') ?? ''),
+      JSON.parse(localStorage.getItem('weather:59.9139,10.7522') ?? ''),
     ).toEqual(OSLO_SNAPSHOT)
     expect(reportedErrors).toEqual([])
   })
@@ -162,6 +157,21 @@ describe('loadWeather', () => {
 
     await expect(loadOsloWeather()).rejects.toEqual(MISSING_API_KEY)
     expect(reportedErrors).toEqual([])
+  })
+
+  test('test_loadWeather__when_saved_weather_is_for_same_coordinates_and_other_unit__should_return_saved_weather', async () => {
+    saveOsloSnapshot()
+    settings.openweathermap_api_key = ''
+
+    const weather = await loadWeather({
+      latitude: 59.9139,
+      longitude: 10.7522,
+      timezone: 'Europe/Oslo',
+      locale: 'en',
+      unit: 'imperial',
+    })
+
+    expect(weather).toEqual(OSLO_SNAPSHOT)
   })
 
   test('test_loadWeather__when_saved_weather_is_for_other_coordinates__should_throw', async () => {

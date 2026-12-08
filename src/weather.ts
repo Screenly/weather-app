@@ -9,6 +9,7 @@ import {
 export const MISSING_API_KEY_ERROR =
   'OpenWeatherMap API key is required. Please configure it in the app settings.'
 
+/** Temperatures are in Celsius; convertCelsius turns them into the display unit */
 export interface CurrentWeatherData {
   temperature: number
   weatherId: number
@@ -17,7 +18,6 @@ export interface CurrentWeatherData {
   iconAlt: string
   tempHigh: number
   tempLow: number
-  displayTemp: string
 }
 
 export interface ForecastItem {
@@ -27,7 +27,6 @@ export interface ForecastItem {
   timeLabel: string
   timePeriod?: string
   timestamp: number
-  displayTemp: string
 }
 
 // Get current weather data
@@ -35,12 +34,9 @@ export async function getCurrentWeather(
   lat: number,
   lng: number,
   tz: string,
-  unit: MeasurementUnit,
 ): Promise<CurrentWeatherData | null> {
-  const raw = await fetchCurrentWeatherData(lat, lng, tz, unit)
+  const raw = await fetchCurrentWeatherData(lat, lng, tz, 'metric')
   if (!raw) return null
-
-  const tempSymbol = raw.unit === 'imperial' ? '°F' : '°C'
 
   return {
     temperature: raw.temperature,
@@ -50,7 +46,6 @@ export async function getCurrentWeather(
     iconAlt: raw.iconAlt,
     tempHigh: raw.tempHigh,
     tempLow: raw.tempLow,
-    displayTemp: `${raw.temperature}${tempSymbol}`,
   }
 }
 
@@ -60,7 +55,6 @@ export async function getHourlyForecast(
   lng: number,
   tz: string,
   locale: string,
-  unit: MeasurementUnit,
 ): Promise<ForecastItem[]> {
   const apiKey = getSetting<string>('openweathermap_api_key')
   if (!apiKey) {
@@ -71,7 +65,7 @@ export async function getHourlyForecast(
 
   try {
     const response = await fetch(
-      `https://api.openweathermap.org/data/2.5/forecast?lat=${lat}&lon=${lng}&units=${unit}&cnt=7&appid=${apiKey}`,
+      `https://api.openweathermap.org/data/2.5/forecast?lat=${lat}&lon=${lng}&units=metric&cnt=7&appid=${apiKey}`,
     )
 
     if (!response.ok) {
@@ -95,7 +89,6 @@ export async function getHourlyForecast(
         main: { temp: number }
         weather: { id: number; description: string }[]
       }) => {
-        const temperature = Math.round(item.main.temp)
         const weatherId = item.weather?.[0]?.id ?? 800
         const description = item.weather?.[0]?.description || 'Weather'
         const iconSrc = getWeatherIcon(weatherId, item.dt, tz)
@@ -105,13 +98,12 @@ export async function getHourlyForecast(
         const timePeriod = time.dayPeriod
 
         return {
-          temperature,
+          temperature: item.main.temp,
           iconSrc,
           iconAlt: description,
           timeLabel,
           timePeriod,
           timestamp: item.dt * 1000,
-          displayTemp: `${temperature}°`,
         }
       },
     )
@@ -126,4 +118,9 @@ export async function getHourlyForecast(
 function capitalizeFirstLetter(str: string): string {
   if (!str) return str
   return str.charAt(0).toUpperCase() + str.slice(1)
+}
+
+export function convertCelsius(celsius: number, unit: MeasurementUnit): number {
+  if (unit === 'imperial') return Math.round((celsius * 9) / 5 + 32)
+  return Math.round(celsius)
 }
