@@ -313,39 +313,6 @@ auto-scaler {
   font-variant-numeric: tabular-nums;
 }
 
-.weather-error {
-  display: none;
-  flex: 1;
-  flex-direction: column;
-  justify-content: center;
-  gap: 1.5rem;
-  text-shadow: var(--app-shadow);
-}
-
-.weather-error h2 {
-  margin: 0;
-  font-size: 5rem;
-  font-weight: 600;
-  letter-spacing: -0.02em;
-}
-
-.weather-error p {
-  max-width: 46ch;
-  margin: 0;
-  color: var(--app-ink-dim);
-  font-size: 2.25rem;
-  line-height: 1.35;
-}
-
-.weather.has-error .middle,
-.weather.has-error .forecast {
-  display: none;
-}
-
-.weather.has-error .weather-error {
-  display: flex;
-}
-
 @media (orientation: portrait) {
   .weather {
     padding: 5rem 4rem 4.5rem;
