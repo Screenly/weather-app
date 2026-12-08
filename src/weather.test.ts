@@ -134,14 +134,57 @@ describe('getCurrentWeather', () => {
       ),
     )
   })
+})
 
-  test('test_getCurrentWeather__when_reply_has_no_condition__should_throw', async () => {
+describe('getCurrentWeather malformed replies', () => {
+  test('test_getCurrentWeather__when_reply_has_no_temperature__should_throw', async () => {
+    setupApiKey()
+    mockFetchResponse({ cod: 200, main: {}, weather: [] })
+
+    await expect(getCurrentWeather(37.39, -122.0812)).rejects.toThrow(
+      new Error(
+        'OpenWeatherMap current weather for 37.39,-122.0812 has no temperature: {"cod":200,"main":{},"weather":[]}',
+      ),
+    )
+  })
+
+  test('test_getCurrentWeather__when_reply_has_no_high_temperature__should_throw', async () => {
     setupApiKey()
     mockFetchResponse({ cod: 200, main: { temp: 11.67 }, weather: [] })
 
     await expect(getCurrentWeather(37.39, -122.0812)).rejects.toThrow(
       new Error(
-        'OpenWeatherMap current weather for 37.39,-122.0812 has no temperature or condition: {"cod":200,"main":{"temp":11.67},"weather":[]}',
+        'OpenWeatherMap current weather for 37.39,-122.0812 has no high temperature: {"cod":200,"main":{"temp":11.67},"weather":[]}',
+      ),
+    )
+  })
+
+  test('test_getCurrentWeather__when_reply_has_no_low_temperature__should_throw', async () => {
+    setupApiKey()
+    mockFetchResponse({
+      cod: 200,
+      main: { temp: 11.67, temp_max: 12.49 },
+      weather: [],
+    })
+
+    await expect(getCurrentWeather(37.39, -122.0812)).rejects.toThrow(
+      new Error(
+        'OpenWeatherMap current weather for 37.39,-122.0812 has no low temperature: {"cod":200,"main":{"temp":11.67,"temp_max":12.49},"weather":[]}',
+      ),
+    )
+  })
+
+  test('test_getCurrentWeather__when_reply_has_no_condition__should_throw', async () => {
+    setupApiKey()
+    mockFetchResponse({
+      cod: 200,
+      main: { temp: 11.67, temp_max: 12.49, temp_min: 9.5 },
+      weather: [],
+    })
+
+    await expect(getCurrentWeather(37.39, -122.0812)).rejects.toThrow(
+      new Error(
+        'OpenWeatherMap current weather for 37.39,-122.0812 has no condition: {"cod":200,"main":{"temp":11.67,"temp_max":12.49,"temp_min":9.5},"weather":[]}',
       ),
     )
   })
@@ -199,7 +242,9 @@ describe('getHourlyForecast', () => {
       ),
     )
   })
+})
 
+describe('getHourlyForecast malformed replies', () => {
   test('test_getHourlyForecast__when_reply_has_no_list__should_throw', async () => {
     setupApiKey()
     mockFetchResponse({ cod: '200' })
@@ -207,6 +252,34 @@ describe('getHourlyForecast', () => {
     await expect(getHourlyForecast(37.39, -122.0812)).rejects.toThrow(
       new Error(
         'OpenWeatherMap forecast for 37.39,-122.0812 has no list: {"cod":"200"}',
+      ),
+    )
+  })
+
+  test('test_getHourlyForecast__when_entry_has_no_temperature__should_throw', async () => {
+    setupApiKey()
+    mockFetchResponse({
+      cod: '200',
+      list: [{ dt: 1770670800, main: {}, weather: [] }],
+    })
+
+    await expect(getHourlyForecast(37.39, -122.0812)).rejects.toThrow(
+      new Error(
+        'OpenWeatherMap forecast for 37.39,-122.0812 has an entry with no temperature: {"dt":1770670800,"main":{},"weather":[]}',
+      ),
+    )
+  })
+
+  test('test_getHourlyForecast__when_entry_has_no_condition__should_throw', async () => {
+    setupApiKey()
+    mockFetchResponse({
+      cod: '200',
+      list: [{ dt: 1770670800, main: { temp: 15.6 }, weather: [] }],
+    })
+
+    await expect(getHourlyForecast(37.39, -122.0812)).rejects.toThrow(
+      new Error(
+        'OpenWeatherMap forecast for 37.39,-122.0812 has an entry with no condition: {"dt":1770670800,"main":{"temp":15.6},"weather":[]}',
       ),
     )
   })

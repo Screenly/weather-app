@@ -71,14 +71,22 @@ export async function getCurrentWeather(
     lng,
   )
   const currentWeather = reply.json as {
-    main?: { temp?: number; temp_max: number; temp_min: number }
+    main?: { temp?: number; temp_max?: number; temp_min?: number }
     weather?: { id: number; description: string }[]
   }
+  const replyProblem = `OpenWeatherMap current weather for ${lat},${lng} has no`
+  if (typeof currentWeather.main?.temp !== 'number') {
+    throw new Error(`${replyProblem} temperature: ${reply.text}`)
+  }
+  if (typeof currentWeather.main.temp_max !== 'number') {
+    throw new Error(`${replyProblem} high temperature: ${reply.text}`)
+  }
+  if (typeof currentWeather.main.temp_min !== 'number') {
+    throw new Error(`${replyProblem} low temperature: ${reply.text}`)
+  }
   const condition = currentWeather.weather?.[0]
-  if (typeof currentWeather.main?.temp !== 'number' || !condition) {
-    throw new Error(
-      `OpenWeatherMap current weather for ${lat},${lng} has no temperature or condition: ${reply.text}`,
-    )
+  if (!condition) {
+    throw new Error(`${replyProblem} condition: ${reply.text}`)
   }
 
   return {
@@ -104,25 +112,48 @@ export async function getHourlyForecast(
       cnt: '7',
     },
   )
-  const forecast = reply.json as {
-    list?: {
-      dt: number
-      main: { temp: number }
-      weather?: { id: number; description: string }[]
-    }[]
-  }
+  const forecast = reply.json as { list?: OpenWeatherMapForecastEntry[] }
   if (!Array.isArray(forecast.list)) {
     throw new Error(
       `OpenWeatherMap forecast for ${lat},${lng} has no list: ${reply.text}`,
     )
   }
 
-  return forecast.list.map((forecastEntry) => ({
+  return forecast.list.map((forecastEntry) =>
+    parseForecastEntry(forecastEntry, lat, lng),
+  )
+}
+
+interface OpenWeatherMapForecastEntry {
+  dt: number
+  main?: { temp?: number }
+  weather?: { id: number; description: string }[]
+}
+
+function parseForecastEntry(
+  forecastEntry: OpenWeatherMapForecastEntry,
+  lat: number,
+  lng: number,
+): ForecastItem {
+  const entryProblem = `OpenWeatherMap forecast for ${lat},${lng} has an entry with no`
+  if (typeof forecastEntry.main?.temp !== 'number') {
+    throw new Error(
+      `${entryProblem} temperature: ${JSON.stringify(forecastEntry)}`,
+    )
+  }
+  const condition = forecastEntry.weather?.[0]
+  if (!condition) {
+    throw new Error(
+      `${entryProblem} condition: ${JSON.stringify(forecastEntry)}`,
+    )
+  }
+
+  return {
     timestamp: forecastEntry.dt * 1000,
     temperature: forecastEntry.main.temp,
-    weatherId: forecastEntry.weather?.[0]?.id ?? 800,
-    description: forecastEntry.weather?.[0]?.description || 'Weather',
-  }))
+    weatherId: condition.id,
+    description: condition.description,
+  }
 }
 
 function capitalizeFirstLetter(str: string): string {
