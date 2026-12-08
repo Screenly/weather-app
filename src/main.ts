@@ -15,26 +15,17 @@ import {
   setupErrorHandling,
   setupSentry,
   setupTheme,
-  type MeasurementUnit,
 } from '@screenly/edge-apps'
 // Side-effect import: registers <auto-scaler> as a custom element
 import '@screenly/edge-apps/components'
 import type { ForecastItem } from './weather'
-import { loadWeather, type WeatherSnapshot } from './load-weather'
+import { loadWeather, type Place, type WeatherSnapshot } from './load-weather'
 import { updateBackground } from './background'
 import { getPlaceSizeClass } from './place'
 import { buildGraphShape } from './graph'
 import { drawTrend } from './trend'
 
 const TICK_MS = 30 * 1000
-
-let isReady = false
-
-function markReady(): void {
-  if (isReady) return
-  isReady = true
-  signalReady()
-}
 
 // DOM elements
 let locationEl: Element | null
@@ -52,11 +43,6 @@ let trendLowEl: Element | null
 let dateEl: Element | null
 let clockEl: Element | null
 let logoEl: HTMLImageElement | null
-
-// State
-let timezone: string = 'UTC'
-let locale: string = 'en'
-let measurementUnit: MeasurementUnit = 'metric'
 
 function getCoordinates(): [number, number] {
   const overrideCoordinates = getSetting<string>('override_coordinates')
@@ -115,7 +101,7 @@ function renderForecastItems(items: ForecastItem[]) {
   }
 }
 
-function renderHeader(): void {
+function renderHeader(timezone: string, locale: string): void {
   const now = new Date()
 
   if (dateEl) {
@@ -142,7 +128,7 @@ async function setupLogo(): Promise<void> {
   logoEl.src = await setupBrandingLogo()
 }
 
-function renderTrend(items: ForecastItem[]): void {
+function renderTrend(items: ForecastItem[], place: Place): void {
   const shape = buildGraphShape(
     items.map((item) => ({
       temperature: item.temperature,
@@ -153,7 +139,7 @@ function renderTrend(items: ForecastItem[]): void {
   trendEl?.classList.toggle('is-hidden', !shape)
   if (!shape || !trendChartEl) return
 
-  drawTrend(trendChartEl, shape, formatHour)
+  drawTrend(trendChartEl, shape, (timestamp) => formatHour(timestamp, place))
 
   if (trendHighEl) {
     trendHighEl.textContent = `${Math.round(shape.high.temperature)}°`
@@ -163,24 +149,18 @@ function renderTrend(items: ForecastItem[]): void {
   }
 }
 
-function formatHour(timestamp: number): string {
-  const time = formatTime(new Date(timestamp), locale, timezone)
+function formatHour(timestamp: number, place: Place): string {
+  const time = formatTime(new Date(timestamp), place.locale, place.timezone)
   return time.dayPeriod ? `${time.hour} ${time.dayPeriod}` : `${time.hour}:00`
 }
 
-async function refreshWeather(latitude: number, longitude: number) {
-  const snapshot = await loadWeather(
-    latitude,
-    longitude,
-    measurementUnit,
-    timezone,
-    locale,
-  )
-  renderWeather(snapshot)
-  markReady()
+async function refreshWeather(place: Place) {
+  const snapshot = await loadWeather(place)
+  renderWeather(snapshot, place)
+  signalReady()
 }
 
-function renderWeather({ weather, forecast }: WeatherSnapshot) {
+function renderWeather({ weather, forecast }: WeatherSnapshot, place: Place) {
   updateBackground(weather.weatherId)
 
   if (temperatureEl) {
@@ -200,7 +180,7 @@ function renderWeather({ weather, forecast }: WeatherSnapshot) {
   }
 
   setForecastVisible(forecast.length > 0)
-  renderTrend(forecast)
+  renderTrend(forecast, place)
   if (forecast.length > 0) {
     renderForecastItems(forecast)
   }
@@ -231,11 +211,11 @@ document.addEventListener('DOMContentLoaded', async () => {
   const [latitude, longitude] = getCoordinates()
   const cityInfoRequest = getCityInfo(latitude, longitude)
 
-  timezone = await getTimeZone()
-  locale = await getLocale()
+  const timezone = await getTimeZone()
+  const locale = await getLocale()
 
-  renderHeader()
-  setInterval(renderHeader, TICK_MS)
+  renderHeader(timezone, locale)
+  setInterval(() => renderHeader(timezone, locale), TICK_MS)
   // Not awaited: the logo download must not delay the weather
   setupLogo()
 
@@ -246,10 +226,16 @@ document.addEventListener('DOMContentLoaded', async () => {
     locationEl.className = `now-place ${getPlaceSizeClass(cityName)}`.trim()
   }
 
-  // Get measurement unit from settings, or auto-detect based on location
-  measurementUnit = resolveMeasurementUnit(countryCode)
+  const place: Place = {
+    latitude,
+    longitude,
+    timezone,
+    locale,
+    // From the unit setting, or auto-detected from the country
+    unit: resolveMeasurementUnit(countryCode),
+  }
 
   // Refresh weather every 15 minutes; also retries after an abort
-  setInterval(() => refreshWeather(latitude, longitude), 15 * 60 * 1000)
-  await refreshWeather(latitude, longitude)
+  setInterval(() => refreshWeather(place), 15 * 60 * 1000)
+  await refreshWeather(place)
 })

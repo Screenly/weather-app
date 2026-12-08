@@ -67,7 +67,13 @@ const MISSING_API_KEY = new Error(
 )
 
 function loadOsloWeather() {
-  return loadWeather(59.9139, 10.7522, 'metric', 'Europe/Oslo', 'en')
+  return loadWeather({
+    latitude: 59.9139,
+    longitude: 10.7522,
+    timezone: 'Europe/Oslo',
+    locale: 'en',
+    unit: 'metric',
+  })
 }
 
 function saveOsloSnapshot() {
@@ -135,7 +141,13 @@ describe('loadWeather', () => {
     settings.openweathermap_api_key = ''
 
     await expect(
-      loadWeather(40.7128, -74.006, 'imperial', 'America/New_York', 'en'),
+      loadWeather({
+        latitude: 40.7128,
+        longitude: -74.006,
+        timezone: 'America/New_York',
+        locale: 'en',
+        unit: 'imperial',
+      }),
     ).rejects.toEqual(MISSING_API_KEY)
   })
 })
