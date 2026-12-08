@@ -6,6 +6,7 @@ import {
   getMetadata,
   getTimeZone,
   getLocale,
+  setupSentry,
   signalReady,
   getSetting,
   getCityInfo,
@@ -232,6 +233,7 @@ async function updateWeatherDisplay(
 }
 
 document.addEventListener('DOMContentLoaded', async () => {
+  setupSentry('weather-app')
   setupErrorHandling()
   setupTheme()
 
