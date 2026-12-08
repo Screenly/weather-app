@@ -73,44 +73,35 @@ export async function getHourlyForecast(
     )
   }
 
-  try {
-    const response = await fetch(
-      `https://api.openweathermap.org/data/2.5/forecast?lat=${lat}&lon=${lng}&units=metric&cnt=7&appid=${apiKey}`,
+  const response = await fetch(
+    `https://api.openweathermap.org/data/2.5/forecast?lat=${lat}&lon=${lng}&units=metric&cnt=7&appid=${apiKey}`,
+  )
+  const replyText = await response.text()
+  if (!response.ok) {
+    throw new Error(
+      `OpenWeatherMap forecast for ${lat},${lng} failed with HTTP ${response.status}: ${replyText}`,
     )
-
-    if (!response.ok) {
-      console.warn(
-        'Failed to get forecast data: OpenWeatherMap API responded with',
-        response.status,
-        response.statusText,
-      )
-      return []
-    }
-
-    const data = await response.json()
-
-    if (data.cod !== '200' || !Array.isArray(data.list)) {
-      return []
-    }
-
-    const forecastItems: ForecastItem[] = data.list.map(
-      (item: {
-        dt: number
-        main: { temp: number }
-        weather: { id: number; description: string }[]
-      }) => ({
-        timestamp: item.dt * 1000,
-        temperature: item.main.temp,
-        weatherId: item.weather?.[0]?.id ?? 800,
-        description: item.weather?.[0]?.description || 'Weather',
-      }),
-    )
-
-    return forecastItems
-  } catch (error) {
-    console.error('Failed to get forecast data:', error)
-    return []
   }
+
+  const reply: {
+    list?: {
+      dt: number
+      main: { temp: number }
+      weather?: { id: number; description: string }[]
+    }[]
+  } = JSON.parse(replyText)
+  if (!Array.isArray(reply.list)) {
+    throw new Error(
+      `OpenWeatherMap forecast for ${lat},${lng} has no list: ${replyText}`,
+    )
+  }
+
+  return reply.list.map((forecastEntry) => ({
+    timestamp: forecastEntry.dt * 1000,
+    temperature: forecastEntry.main.temp,
+    weatherId: forecastEntry.weather?.[0]?.id ?? 800,
+    description: forecastEntry.weather?.[0]?.description || 'Weather',
+  }))
 }
 
 function capitalizeFirstLetter(str: string): string {

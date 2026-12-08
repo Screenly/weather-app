@@ -163,3 +163,34 @@ describe('loadWeather', () => {
     ).rejects.toEqual(MISSING_API_KEY)
   })
 })
+
+describe('loadWeather forecast failures', () => {
+  test('test_loadWeather__when_forecast_fails_with_display_errors_off_and_saved_weather__should_return_and_keep_saved_weather', async () => {
+    saveOsloSnapshot()
+    globals.fetch = (async (url: string) => {
+      if (url.includes('/forecast?')) {
+        return Response.json(
+          { cod: 500, message: 'Internal error' },
+          { status: 500 },
+        )
+      }
+      return Response.json({
+        cod: 200,
+        main: { temp: 20.5, temp_max: 21, temp_min: 19 },
+        weather: [{ id: 801, description: 'few clouds' }],
+      })
+    }) as unknown as typeof fetch
+
+    const weather = await loadOsloWeather()
+
+    expect(weather).toEqual(OSLO_SNAPSHOT)
+    expect(
+      JSON.parse(localStorage.getItem('weather:59.9139,10.7522') ?? ''),
+    ).toEqual(OSLO_SNAPSHOT)
+    expect(reportedErrors).toEqual([
+      new Error(
+        'OpenWeatherMap forecast for 59.9139,10.7522 failed with HTTP 500: {"cod":500,"message":"Internal error"}',
+      ),
+    ])
+  })
+})

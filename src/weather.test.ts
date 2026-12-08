@@ -205,18 +205,26 @@ describe('getHourlyForecast', () => {
     ])
   })
 
-  test('should return empty array when API responds with error', async () => {
+  test('test_getHourlyForecast__when_api_responds_with_error__should_throw_with_status', async () => {
     setupForecastMocks()
-    global.fetch = mock(async () => {
-      return new Response('Not Found', {
-        status: 404,
-        statusText: 'Not Found',
-      })
-    })
+    mockFetchResponse({ cod: 500, message: 'Internal error' }, 500)
 
-    const result = await getHourlyForecast(37.39, -122.0812)
+    await expect(getHourlyForecast(37.39, -122.0812)).rejects.toThrow(
+      new Error(
+        'OpenWeatherMap forecast for 37.39,-122.0812 failed with HTTP 500: {"cod":500,"message":"Internal error"}',
+      ),
+    )
+  })
 
-    expect(result).toEqual([])
+  test('test_getHourlyForecast__when_reply_has_no_list__should_throw', async () => {
+    setupForecastMocks()
+    mockFetchResponse({ cod: '200' })
+
+    await expect(getHourlyForecast(37.39, -122.0812)).rejects.toThrow(
+      new Error(
+        'OpenWeatherMap forecast for 37.39,-122.0812 has no list: {"cod":"200"}',
+      ),
+    )
   })
 })
 
