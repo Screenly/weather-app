@@ -1,10 +1,6 @@
 import '@screenly/edge-apps/test'
 import { describe, test, expect } from 'bun:test'
-import {
-  getCurrentWeather,
-  getHourlyForecast,
-  MISSING_API_KEY_ERROR,
-} from './weather'
+import { getCurrentWeather, getHourlyForecast } from './weather'
 
 let mockFetchCurrentWeatherData: (
   lat: number,
@@ -197,7 +193,7 @@ describe('getCurrentWeather', () => {
 })
 
 describe('getHourlyForecast', () => {
-  test('should throw when no API key is provided', async () => {
+  test('test_getHourlyForecast__when_no_api_key__should_fail_assertion', async () => {
     mockGetSetting = () => undefined
 
     await expect(
@@ -208,7 +204,11 @@ describe('getHourlyForecast', () => {
         'en',
         'imperial',
       ),
-    ).rejects.toThrow(MISSING_API_KEY_ERROR)
+    ).rejects.toThrow(
+      new Error(
+        'getHourlyForecast needs an OpenWeatherMap API key; check it before calling',
+      ),
+    )
   })
 
   test('should return forecast items', async () => {

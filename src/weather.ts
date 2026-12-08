@@ -64,7 +64,9 @@ export async function getHourlyForecast(
 ): Promise<ForecastItem[]> {
   const apiKey = getSetting<string>('openweathermap_api_key')
   if (!apiKey) {
-    throw new Error(MISSING_API_KEY_ERROR)
+    throw new Error(
+      'getHourlyForecast needs an OpenWeatherMap API key; check it before calling',
+    )
   }
 
   try {

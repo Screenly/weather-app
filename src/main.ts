@@ -235,7 +235,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     unit: resolveMeasurementUnit(countryCode),
   }
 
-  // Refresh weather every 15 minutes; also retries after an abort
+  // Refresh weather every 15 minutes
   setInterval(() => refreshWeather(place), 15 * 60 * 1000)
   await refreshWeather(place)
 })
