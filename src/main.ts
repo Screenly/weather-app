@@ -9,9 +9,12 @@ import {
   signalReady,
   getSetting,
   getCityInfo,
+  getSettingWithDefault,
+  reportError,
   resolveMeasurementUnit,
   setupBrandingLogo,
   setupErrorHandling,
+  setupSentry,
   setupTheme,
   type MeasurementUnit,
 } from '@screenly/edge-apps'
@@ -23,6 +26,7 @@ import {
   MISSING_API_KEY_ERROR,
 } from './weather'
 import type { ForecastItem } from './weather'
+import { resolveWeatherScreen, type WeatherSnapshot } from './weather-screen'
 import { updateBackground } from './background'
 import { getPlaceSizeClass } from './place'
 import { buildGraphShape } from './graph'
@@ -30,25 +34,13 @@ import { drawTrend } from './trend'
 
 const TICK_MS = 30 * 1000
 
-type ErrorReporter = (error: unknown) => void
+let displayErrors = false
+let isReady = false
 
-function showError(error: unknown): void {
-  const message = error instanceof Error ? error.message : String(error)
-  const errorMessage = document.querySelector('[data-error-message]')
-
-  document.getElementById('weather')?.classList.add('has-error')
-  if (errorMessage) {
-    errorMessage.textContent = message
-  }
-}
-
-function createErrorReporter(displayErrors: boolean): ErrorReporter {
-  if (displayErrors) {
-    return (error) => {
-      throw error instanceof Error ? error : new Error(String(error))
-    }
-  }
-  return showError
+function markReady(): void {
+  if (isReady) return
+  isReady = true
+  signalReady()
 }
 
 // DOM elements
@@ -183,20 +175,49 @@ function formatHour(timestamp: number): string {
   return time.dayPeriod ? `${time.hour} ${time.dayPeriod}` : `${time.hour}:00`
 }
 
-async function updateWeatherDisplay(
+async function fetchWeatherSnapshot(
   latitude: number,
   longitude: number,
-  tz: string,
   unit: MeasurementUnit,
-) {
-  const weather = await getCurrentWeather(latitude, longitude, tz, unit)
-
-  if (!weather) {
-    setForecastVisible(false)
-    trendEl?.classList.add('is-hidden')
-    return
+): Promise<WeatherSnapshot> {
+  if (!getSetting<string>('openweathermap_api_key')) {
+    throw new Error(MISSING_API_KEY_ERROR)
   }
 
+  const weather = await getCurrentWeather(latitude, longitude, timezone, unit)
+  if (!weather) {
+    throw new Error(
+      `OpenWeatherMap returned no current weather for ${latitude},${longitude}`,
+    )
+  }
+
+  const forecast = await getHourlyForecast(
+    latitude,
+    longitude,
+    timezone,
+    locale,
+    unit,
+    weather,
+  )
+  return { weather, forecast }
+}
+
+async function refreshWeather(latitude: number, longitude: number) {
+  const unit = measurementUnit
+  const screen = await resolveWeatherScreen(
+    () => fetchWeatherSnapshot(latitude, longitude, unit),
+    `${latitude},${longitude},${unit}`,
+    displayErrors,
+  )
+
+  if (screen.kind === 'abort') return
+  // Uncaught, so the panic overlay from setupErrorHandling shows it and signals ready
+  if (screen.kind === 'error') throw screen.error
+  renderWeather(screen.snapshot)
+  markReady()
+}
+
+function renderWeather({ weather, forecast }: WeatherSnapshot) {
   updateBackground(weather.weatherId)
 
   if (temperatureEl) {
@@ -215,15 +236,6 @@ async function updateWeatherDisplay(
     tempLowEl.textContent = `${weather.tempLow}°`
   }
 
-  const forecast = await getHourlyForecast(
-    latitude,
-    longitude,
-    tz,
-    locale,
-    unit,
-    weather,
-  )
-
   setForecastVisible(forecast.length > 0)
   renderTrend(forecast)
   if (forecast.length > 0) {
@@ -232,6 +244,7 @@ async function updateWeatherDisplay(
 }
 
 document.addEventListener('DOMContentLoaded', async () => {
+  if (getSettingWithDefault('enable_analytics', true)) setupSentry('weather')
   setupErrorHandling()
   setupTheme()
 
@@ -249,15 +262,9 @@ document.addEventListener('DOMContentLoaded', async () => {
   trendChartEl = document.querySelector('[data-trend-chart]')
   trendHighEl = document.querySelector('[data-trend-high]')
   trendLowEl = document.querySelector('[data-trend-low]')
-  const displayErrors = getSetting<string>('display_errors') === 'true'
-  const reportError = createErrorReporter(displayErrors)
+  displayErrors = getSetting<string>('display_errors') === 'true'
 
   try {
-    const apiKey = getSetting<string>('openweathermap_api_key')
-    if (!apiKey) {
-      throw new Error(MISSING_API_KEY_ERROR)
-    }
-
     const [latitude, longitude] = getCoordinates()
 
     timezone = await getTimeZone()
@@ -275,21 +282,15 @@ document.addEventListener('DOMContentLoaded', async () => {
     // Get measurement unit from settings, or auto-detect based on location
     measurementUnit = resolveMeasurementUnit(countryCode)
 
-    await updateWeatherDisplay(latitude, longitude, timezone, measurementUnit)
+    await refreshWeather(latitude, longitude)
 
     setInterval(renderHeader, TICK_MS)
 
-    // Refresh weather every 15 minutes
-    setInterval(
-      () => {
-        updateWeatherDisplay(latitude, longitude, timezone, measurementUnit)
-      },
-      15 * 60 * 1000,
-    )
+    // Refresh weather every 15 minutes; also retries after an abort
+    setInterval(() => refreshWeather(latitude, longitude), 15 * 60 * 1000)
   } catch (error) {
     console.error('Weather app initialization failed:', error)
     reportError(error)
-  } finally {
-    signalReady()
+    if (displayErrors) throw error
   }
 })
