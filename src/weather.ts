@@ -54,14 +54,13 @@ export async function getCurrentWeather(
   }
 }
 
-// Get hourly forecast (current conditions + next 7 entries from 3-hour forecast)
+// Get the next 7 entries from the 3-hour forecast
 export async function getHourlyForecast(
   lat: number,
   lng: number,
   tz: string,
   locale: string,
   unit: MeasurementUnit,
-  currentWeather: CurrentWeatherData | null,
 ): Promise<ForecastItem[]> {
   const apiKey = getSetting<string>('openweathermap_api_key')
   if (!apiKey) {
@@ -114,20 +113,6 @@ export async function getHourlyForecast(
         }
       },
     )
-
-    // Prepend current weather as "NOW" if available
-    if (currentWeather) {
-      const nowItem: ForecastItem = {
-        temperature: currentWeather.temperature,
-        iconSrc: currentWeather.iconSrc,
-        iconAlt: currentWeather.iconAlt,
-        timeLabel: 'NOW',
-        timePeriod: undefined,
-        timestamp: Date.now(),
-        displayTemp: `${currentWeather.temperature}°`,
-      }
-      return [nowItem, ...forecastItems]
-    }
 
     return forecastItems
   } catch (error) {

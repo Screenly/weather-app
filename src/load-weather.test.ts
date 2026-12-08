@@ -11,21 +11,25 @@ import {
 
 let reportedErrors: unknown[] = []
 let settings: Record<string, string> = {}
+let currentWeatherReply: Promise<void> = Promise.resolve()
 
 const edgeApps = await import('@screenly/edge-apps')
 mock.module('@screenly/edge-apps', () => ({
   ...edgeApps,
   getSetting: (setting: string) => settings[setting],
-  fetchCurrentWeatherData: async () => ({
-    temperature: 12,
-    tempHigh: 14,
-    tempLow: 9,
-    weatherId: 800,
-    description: 'clear sky',
-    iconSrc: 'clear.svg',
-    iconAlt: 'clear sky',
-    unit: 'metric',
-  }),
+  fetchCurrentWeatherData: async () => {
+    await currentWeatherReply
+    return {
+      temperature: 12,
+      tempHigh: 14,
+      tempLow: 9,
+      weatherId: 800,
+      description: 'clear sky',
+      iconSrc: 'clear.svg',
+      iconAlt: 'clear sky',
+      unit: 'metric',
+    }
+  },
   reportError: (error: unknown) => reportedErrors.push(error),
 }))
 
@@ -83,24 +87,48 @@ function saveOsloSnapshot() {
   )
 }
 
+let forecastRequestUrls: string[] = []
+
+beforeEach(() => {
+  localStorage.clear()
+  reportedErrors = []
+  settings = {
+    openweathermap_api_key: 'test-api-key',
+    display_errors: 'false',
+  }
+  currentWeatherReply = Promise.resolve()
+  forecastRequestUrls = []
+  setSystemTime(new Date('2025-12-08T12:00:00Z'))
+  globals.fetch = (async (url: string) => {
+    forecastRequestUrls.push(url)
+    return Response.json({ cod: '200', list: [] })
+  }) as unknown as typeof fetch
+})
+
+afterEach(() => {
+  setSystemTime()
+  globals.fetch = realFetch
+})
+
+describe('loadWeather requests', () => {
+  test('test_loadWeather__when_current_weather_is_pending__should_already_request_forecast', async () => {
+    let sendCurrentWeather = () => {}
+    currentWeatherReply = new Promise((resolve) => {
+      sendCurrentWeather = resolve
+    })
+
+    const weatherRequest = loadOsloWeather()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    expect(forecastRequestUrls).toEqual([
+      'https://api.openweathermap.org/data/2.5/forecast?lat=59.9139&lon=10.7522&units=metric&cnt=7&appid=test-api-key',
+    ])
+    sendCurrentWeather()
+    expect(await weatherRequest).toEqual(OSLO_SNAPSHOT)
+  })
+})
+
 describe('loadWeather', () => {
-  beforeEach(() => {
-    localStorage.clear()
-    reportedErrors = []
-    settings = {
-      openweathermap_api_key: 'test-api-key',
-      display_errors: 'false',
-    }
-    setSystemTime(new Date('2025-12-08T12:00:00Z'))
-    globals.fetch = (async () =>
-      Response.json({ cod: '200', list: [] })) as unknown as typeof fetch
-  })
-
-  afterEach(() => {
-    setSystemTime()
-    globals.fetch = realFetch
-  })
-
   test('test_loadWeather__when_fetch_succeeds__should_return_weather_and_save_it', async () => {
     const weather = await loadOsloWeather()
 

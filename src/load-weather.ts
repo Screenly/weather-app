@@ -40,26 +40,37 @@ export async function loadWeather(place: Place): Promise<WeatherSnapshot> {
       throw new Error(MISSING_API_KEY_ERROR)
     }
 
-    const weather = await getCurrentWeather(
-      place.latitude,
-      place.longitude,
-      place.timezone,
-      place.unit,
-    )
+    const [weather, laterForecast] = await Promise.all([
+      getCurrentWeather(
+        place.latitude,
+        place.longitude,
+        place.timezone,
+        place.unit,
+      ),
+      getHourlyForecast(
+        place.latitude,
+        place.longitude,
+        place.timezone,
+        place.locale,
+        place.unit,
+      ),
+    ])
     if (!weather) {
       throw new Error(
         `OpenWeatherMap returned no current weather for ${place.latitude},${place.longitude}`,
       )
     }
 
-    const forecast = await getHourlyForecast(
-      place.latitude,
-      place.longitude,
-      place.timezone,
-      place.locale,
-      place.unit,
-      weather,
-    )
+    const nowForecast: ForecastItem = {
+      temperature: weather.temperature,
+      iconSrc: weather.iconSrc,
+      iconAlt: weather.iconAlt,
+      timeLabel: 'NOW',
+      timePeriod: undefined,
+      timestamp: Date.now(),
+      displayTemp: `${weather.temperature}°`,
+    }
+    const forecast = [nowForecast, ...laterForecast]
     const snapshot = { weather, forecast }
     writeEdgeAppCache('weather', savedWeatherKey, snapshot)
     return snapshot
