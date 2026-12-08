@@ -10,7 +10,6 @@ import {
   getSetting,
   getCityInfo,
   getSettingWithDefault,
-  reportError,
   resolveMeasurementUnit,
   setupBrandingLogo,
   setupErrorHandling,
@@ -204,16 +203,13 @@ async function fetchWeatherSnapshot(
 
 async function refreshWeather(latitude: number, longitude: number) {
   const unit = measurementUnit
-  const weatherToShow = await loadWeather(
-    () => fetchWeatherSnapshot(latitude, longitude, unit),
-    `${latitude},${longitude},${unit}`,
-    displayErrors,
+  renderWeather(
+    await loadWeather(
+      () => fetchWeatherSnapshot(latitude, longitude, unit),
+      `${latitude},${longitude},${unit}`,
+      displayErrors,
+    ),
   )
-
-  if (weatherToShow.kind === 'nothing') return
-  // Uncaught, so the panic overlay from setupErrorHandling shows it and signals ready
-  if (weatherToShow.kind === 'error') throw weatherToShow.error
-  renderWeather(weatherToShow.snapshot)
   markReady()
 }
 
@@ -264,36 +260,30 @@ document.addEventListener('DOMContentLoaded', async () => {
   trendLowEl = document.querySelector('[data-trend-low]')
   displayErrors = getSetting<string>('display_errors') === 'true'
 
-  try {
-    const [latitude, longitude] = getCoordinates()
-    const cityInfoRequest = getCityInfo(latitude, longitude)
+  // Errors here go uncaught: Sentry reports them, and with Display Errors on the
+  // panic overlay shows them
+  const [latitude, longitude] = getCoordinates()
+  const cityInfoRequest = getCityInfo(latitude, longitude)
 
-    timezone = await getTimeZone()
-    locale = await getLocale()
+  timezone = await getTimeZone()
+  locale = await getLocale()
 
-    renderHeader()
-    setInterval(renderHeader, TICK_MS)
-    // Not awaited: the logo download must not delay the weather
-    setupLogo()
+  renderHeader()
+  setInterval(renderHeader, TICK_MS)
+  // Not awaited: the logo download must not delay the weather
+  setupLogo()
 
-    // The weather request needs the unit, which comes from the country
-    const { cityName, countryCode } = await cityInfoRequest
-    if (locationEl) {
-      locationEl.textContent = cityName
-      locationEl.className = `now-place ${getPlaceSizeClass(cityName)}`.trim()
-    }
-
-    // Get measurement unit from settings, or auto-detect based on location
-    measurementUnit = resolveMeasurementUnit(countryCode)
-
-    // Refresh weather every 15 minutes; also retries after an abort
-    setInterval(() => refreshWeather(latitude, longitude), 15 * 60 * 1000)
-    // Not awaited: with Display Errors on, its error reaches the panic overlay
-    // directly instead of being reported a second time by the catch below
-    refreshWeather(latitude, longitude)
-  } catch (error) {
-    console.error('Weather app initialization failed:', error)
-    reportError(error)
-    if (displayErrors) throw error
+  // The weather request needs the unit, which comes from the country
+  const { cityName, countryCode } = await cityInfoRequest
+  if (locationEl) {
+    locationEl.textContent = cityName
+    locationEl.className = `now-place ${getPlaceSizeClass(cityName)}`.trim()
   }
+
+  // Get measurement unit from settings, or auto-detect based on location
+  measurementUnit = resolveMeasurementUnit(countryCode)
+
+  // Refresh weather every 15 minutes; also retries after an abort
+  setInterval(() => refreshWeather(latitude, longitude), 15 * 60 * 1000)
+  await refreshWeather(latitude, longitude)
 })

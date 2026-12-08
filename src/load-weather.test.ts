@@ -59,53 +59,49 @@ describe('loadWeather', () => {
   })
 
   test('test_loadWeather__when_fetch_succeeds__should_return_weather_and_save_it', async () => {
-    const weatherToShow = await loadWeather(
+    const weather = await loadWeather(
       fetchOsloSnapshot,
       SAVED_WEATHER_KEY,
       false,
     )
 
-    expect(weatherToShow).toEqual({ kind: 'weather', snapshot: OSLO_SNAPSHOT })
+    expect(weather).toEqual(OSLO_SNAPSHOT)
     expect(
       JSON.parse(localStorage.getItem('weather:59.9139,10.7522,metric') ?? ''),
     ).toEqual(OSLO_SNAPSHOT)
     expect(reportedErrors).toEqual([])
   })
 
-  test('test_loadWeather__when_fetch_fails_with_display_errors_on__should_return_error_even_with_saved_weather', async () => {
+  test('test_loadWeather__when_fetch_fails_with_display_errors_on__should_throw_even_with_saved_weather', async () => {
     await loadWeather(fetchOsloSnapshot, SAVED_WEATHER_KEY, true)
 
-    const weatherToShow = await loadWeather(failFetch, SAVED_WEATHER_KEY, true)
-
-    expect(weatherToShow).toEqual({ kind: 'error', error: OPENWEATHERMAP_DOWN })
-    expect(reportedErrors).toEqual([OPENWEATHERMAP_DOWN])
+    await expect(loadWeather(failFetch, SAVED_WEATHER_KEY, true)).rejects.toBe(
+      OPENWEATHERMAP_DOWN,
+    )
+    expect(reportedErrors).toEqual([])
   })
 
   test('test_loadWeather__when_fetch_fails_with_display_errors_off_and_saved_weather__should_return_saved_weather', async () => {
     await loadWeather(fetchOsloSnapshot, SAVED_WEATHER_KEY, false)
 
-    const weatherToShow = await loadWeather(failFetch, SAVED_WEATHER_KEY, false)
+    const weather = await loadWeather(failFetch, SAVED_WEATHER_KEY, false)
 
-    expect(weatherToShow).toEqual({ kind: 'weather', snapshot: OSLO_SNAPSHOT })
+    expect(weather).toEqual(OSLO_SNAPSHOT)
     expect(reportedErrors).toEqual([OPENWEATHERMAP_DOWN])
   })
 
-  test('test_loadWeather__when_fetch_fails_with_display_errors_off_and_no_saved_weather__should_return_nothing', async () => {
-    const weatherToShow = await loadWeather(failFetch, SAVED_WEATHER_KEY, false)
-
-    expect(weatherToShow).toEqual({ kind: 'nothing' })
-    expect(reportedErrors).toEqual([OPENWEATHERMAP_DOWN])
+  test('test_loadWeather__when_fetch_fails_with_display_errors_off_and_no_saved_weather__should_throw', async () => {
+    await expect(loadWeather(failFetch, SAVED_WEATHER_KEY, false)).rejects.toBe(
+      OPENWEATHERMAP_DOWN,
+    )
+    expect(reportedErrors).toEqual([])
   })
 
-  test('test_loadWeather__when_saved_weather_is_for_other_coordinates__should_return_nothing', async () => {
+  test('test_loadWeather__when_saved_weather_is_for_other_coordinates__should_throw', async () => {
     await loadWeather(fetchOsloSnapshot, SAVED_WEATHER_KEY, false)
 
-    const weatherToShow = await loadWeather(
-      failFetch,
-      '40.7128,-74.006,imperial',
-      false,
-    )
-
-    expect(weatherToShow).toEqual({ kind: 'nothing' })
+    await expect(
+      loadWeather(failFetch, '40.7128,-74.006,imperial', false),
+    ).rejects.toBe(OPENWEATHERMAP_DOWN)
   })
 })

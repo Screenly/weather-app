@@ -10,37 +10,34 @@ export interface WeatherSnapshot {
   forecast: ForecastItem[]
 }
 
-export type WeatherToShow =
-  | { kind: 'weather'; snapshot: WeatherSnapshot }
-  | { kind: 'error'; error: unknown }
-  | { kind: 'nothing' }
-
 const SAVED_WEATHER_NAMESPACE = 'weather'
 
 /**
- * Fetches the weather and saves it on the device. If the fetch fails, reports
- * the error to Sentry and returns the error when Display Errors is on;
- * otherwise returns the saved weather, or nothing when none is saved.
+ * Fetches the weather and saves it on the device. If the fetch fails and
+ * Display Errors is off, reports the error and returns the saved weather.
+ * Otherwise rethrows: uncaught, the error reaches Sentry, and the panic overlay
+ * when Display Errors is on.
  */
 export async function loadWeather(
   fetchSnapshot: () => Promise<WeatherSnapshot>,
   savedWeatherKey: string,
   displayErrors: boolean,
-): Promise<WeatherToShow> {
+): Promise<WeatherSnapshot> {
   try {
     const snapshot = await fetchSnapshot()
     writeEdgeAppCache(SAVED_WEATHER_NAMESPACE, savedWeatherKey, snapshot)
-    return { kind: 'weather', snapshot }
+    return snapshot
   } catch (error) {
-    console.warn('Failed to fetch weather:', error)
-    reportError(error)
-    if (displayErrors) return { kind: 'error', error }
+    const savedSnapshot = displayErrors
+      ? null
+      : readEdgeAppCache<WeatherSnapshot>(
+          SAVED_WEATHER_NAMESPACE,
+          savedWeatherKey,
+        )
+    if (!savedSnapshot) throw error
 
-    const savedSnapshot = readEdgeAppCache<WeatherSnapshot>(
-      SAVED_WEATHER_NAMESPACE,
-      savedWeatherKey,
-    )
-    if (savedSnapshot) return { kind: 'weather', snapshot: savedSnapshot }
-    return { kind: 'nothing' }
+    console.warn('Failed to fetch weather, showing saved weather:', error)
+    reportError(error)
+    return savedSnapshot
   }
 }
