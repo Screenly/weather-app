@@ -9,19 +9,6 @@ const edgeApps = await import('@screenly/edge-apps')
 mock.module('@screenly/edge-apps', () => ({
   ...edgeApps,
   getSetting: (setting: string) => settings[setting],
-  fetchCurrentWeatherData: async () => {
-    await currentWeatherReply
-    return {
-      temperature: 12,
-      tempHigh: 14,
-      tempLow: 9,
-      weatherId: 800,
-      description: 'clear sky',
-      iconSrc: 'clear.svg',
-      iconAlt: 'clear sky',
-      unit: 'metric',
-    }
-  },
   reportError: (error: unknown) => reportedErrors.push(error),
 }))
 
@@ -36,11 +23,11 @@ const realFetch = globals.fetch
 
 const OSLO_SNAPSHOT = {
   weather: {
-    temperature: 12,
+    temperature: 11.67,
     weatherId: 800,
     description: 'Clear sky',
-    tempHigh: 14,
-    tempLow: 9,
+    tempHigh: 14.2,
+    tempLow: 9.5,
   },
   forecast: [],
 }
@@ -75,8 +62,16 @@ beforeEach(() => {
   currentWeatherReply = Promise.resolve()
   forecastRequestUrls = []
   globals.fetch = (async (url: string) => {
-    forecastRequestUrls.push(url)
-    return Response.json({ cod: '200', list: [] })
+    if (url.includes('/forecast?')) {
+      forecastRequestUrls.push(url)
+      return Response.json({ cod: '200', list: [] })
+    }
+    await currentWeatherReply
+    return Response.json({
+      cod: 200,
+      main: { temp: 11.67, temp_max: 14.2, temp_min: 9.5 },
+      weather: [{ id: 800, description: 'clear sky' }],
+    })
   }) as unknown as typeof fetch
 })
 

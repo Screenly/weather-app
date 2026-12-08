@@ -1,8 +1,4 @@
-import {
-  getSetting,
-  fetchCurrentWeatherData,
-  type MeasurementUnit,
-} from '@screenly/edge-apps'
+import { getSetting, type MeasurementUnit } from '@screenly/edge-apps'
 
 export const MISSING_API_KEY_ERROR =
   'OpenWeatherMap API key is required. Please configure it in the app settings.'
@@ -27,17 +23,41 @@ export interface ForecastItem {
 export async function getCurrentWeather(
   lat: number,
   lng: number,
-): Promise<CurrentWeatherData | null> {
-  // The timezone only picks the library's day/night icon, which we don't use
-  const raw = await fetchCurrentWeatherData(lat, lng, 'UTC', 'metric')
-  if (!raw) return null
+): Promise<CurrentWeatherData> {
+  const apiKey = getSetting<string>('openweathermap_api_key')
+  if (!apiKey) {
+    throw new Error(
+      'getCurrentWeather needs an OpenWeatherMap API key; check it before calling',
+    )
+  }
+
+  const response = await fetch(
+    `https://api.openweathermap.org/data/2.5/weather?lat=${lat}&lon=${lng}&units=metric&appid=${apiKey}`,
+  )
+  const replyText = await response.text()
+  if (!response.ok) {
+    throw new Error(
+      `OpenWeatherMap current weather for ${lat},${lng} failed with HTTP ${response.status}: ${replyText}`,
+    )
+  }
+
+  const reply: {
+    main?: { temp?: number; temp_max: number; temp_min: number }
+    weather?: { id: number; description: string }[]
+  } = JSON.parse(replyText)
+  const condition = reply.weather?.[0]
+  if (typeof reply.main?.temp !== 'number' || !condition) {
+    throw new Error(
+      `OpenWeatherMap current weather for ${lat},${lng} has no temperature or condition: ${replyText}`,
+    )
+  }
 
   return {
-    temperature: raw.temperature,
-    weatherId: raw.weatherId,
-    description: capitalizeFirstLetter(raw.description),
-    tempHigh: raw.tempHigh,
-    tempLow: raw.tempLow,
+    temperature: reply.main.temp,
+    weatherId: condition.id,
+    description: capitalizeFirstLetter(condition.description),
+    tempHigh: reply.main.temp_max,
+    tempLow: reply.main.temp_min,
   }
 }
 

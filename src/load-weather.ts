@@ -45,11 +45,6 @@ export async function loadWeather(place: Place): Promise<WeatherSnapshot> {
       getCurrentWeather(place.latitude, place.longitude),
       getHourlyForecast(place.latitude, place.longitude),
     ])
-    if (!weather) {
-      throw new Error(
-        `OpenWeatherMap returned no current weather for ${place.latitude},${place.longitude}`,
-      )
-    }
 
     const snapshot = { weather, forecast }
     writeEdgeAppCache('weather', savedWeatherKey, snapshot)

@@ -2,22 +2,6 @@ import '@screenly/edge-apps/test'
 import { describe, test, expect } from 'bun:test'
 import { convertCelsius, getCurrentWeather, getHourlyForecast } from './weather'
 
-let mockFetchCurrentWeatherData: (
-  lat: number,
-  lng: number,
-  tz: string,
-  unit: 'metric' | 'imperial',
-) => Promise<{
-  temperature: number
-  tempHigh: number
-  tempLow: number
-  weatherId: number
-  description: string
-  iconSrc: string
-  iconAlt: string
-  unit: 'metric' | 'imperial'
-} | null>
-
 let mockGetSetting: <T>(key: string) => T | undefined
 let mockGetWeatherIcon: (
   weatherId: number,
@@ -34,12 +18,6 @@ const {
 } = await import('@screenly/edge-apps')
 
 mock.module('@screenly/edge-apps', () => ({
-  fetchCurrentWeatherData: (
-    lat: number,
-    lng: number,
-    tz: string,
-    unit: 'metric' | 'imperial',
-  ) => mockFetchCurrentWeatherData(lat, lng, tz, unit),
   getSetting: <T>(key: string) => mockGetSetting<T>(key),
   getWeatherIcon: (weatherId: number, timestamp: number, timezone: string) =>
     mockGetWeatherIcon(weatherId, timestamp, timezone),
@@ -127,58 +105,61 @@ describe('getMeasurementUnitByCountry', () => {
   })
 })
 
+const CURRENT_WEATHER_RESPONSE = {
+  cod: 200,
+  main: { temp: 11.67, temp_max: 12.49, temp_min: 9.5 },
+  weather: [{ id: 500, description: 'light rain' }],
+}
+
 describe('getCurrentWeather', () => {
-  test('should return null when fetchCurrentWeatherData returns null', async () => {
-    mockFetchCurrentWeatherData = async () => null
+  test('test_getCurrentWeather__when_no_api_key__should_fail_assertion', async () => {
+    mockGetSetting = () => undefined
 
-    const result = await getCurrentWeather(37.39, -122.0812)
-
-    expect(result).toBeNull()
+    await expect(getCurrentWeather(37.39, -122.0812)).rejects.toThrow(
+      new Error(
+        'getCurrentWeather needs an OpenWeatherMap API key; check it before calling',
+      ),
+    )
   })
 
-  test('test_getCurrentWeather__when_called__should_return_raw_celsius_weather', async () => {
-    const requestedUnits: string[] = []
-    mockFetchCurrentWeatherData = async (_lat, _lng, _tz, unit) => {
-      requestedUnits.push(unit)
-      return {
-        temperature: 15,
-        tempHigh: 18,
-        tempLow: 12,
-        weatherId: 800,
-        description: 'clear sky',
-        iconSrc: '/static/images/icons/clear.svg',
-        iconAlt: 'clear sky',
-        unit: 'metric',
-      }
-    }
+  test('test_getCurrentWeather__when_api_responds__should_return_exact_celsius_weather', async () => {
+    setupForecastMocks()
+    mockFetchResponse(CURRENT_WEATHER_RESPONSE)
 
     const result = await getCurrentWeather(37.39, -122.0812)
 
-    expect(requestedUnits).toEqual(['metric'])
+    expect((global.fetch as ReturnType<typeof mock>).mock.calls[0][0]).toBe(
+      'https://api.openweathermap.org/data/2.5/weather?lat=37.39&lon=-122.0812&units=metric&appid=test-api-key',
+    )
     expect(result).toEqual({
-      temperature: 15,
-      tempHigh: 18,
-      tempLow: 12,
-      weatherId: 800,
-      description: 'Clear sky',
+      temperature: 11.67,
+      tempHigh: 12.49,
+      tempLow: 9.5,
+      weatherId: 500,
+      description: 'Light rain',
     })
   })
 
-  test('should capitalize description', async () => {
-    mockFetchCurrentWeatherData = async () => ({
-      temperature: 15,
-      tempHigh: 18,
-      tempLow: 12,
-      weatherId: 802,
-      description: 'scattered clouds',
-      iconSrc: '/static/images/icons/mostly-cloudy.svg',
-      iconAlt: 'scattered clouds',
-      unit: 'metric',
-    })
+  test('test_getCurrentWeather__when_api_rejects_key__should_throw_with_status', async () => {
+    setupForecastMocks()
+    mockFetchResponse({ cod: 401, message: 'Invalid API key.' }, 401)
 
-    const result = await getCurrentWeather(37.39, -122.0812)
+    await expect(getCurrentWeather(37.39, -122.0812)).rejects.toThrow(
+      new Error(
+        'OpenWeatherMap current weather for 37.39,-122.0812 failed with HTTP 401: {"cod":401,"message":"Invalid API key."}',
+      ),
+    )
+  })
 
-    expect(result?.description).toBe('Scattered clouds')
+  test('test_getCurrentWeather__when_reply_has_no_condition__should_throw', async () => {
+    setupForecastMocks()
+    mockFetchResponse({ cod: 200, main: { temp: 11.67 }, weather: [] })
+
+    await expect(getCurrentWeather(37.39, -122.0812)).rejects.toThrow(
+      new Error(
+        'OpenWeatherMap current weather for 37.39,-122.0812 has no temperature or condition: {"cod":200,"main":{"temp":11.67},"weather":[]}',
+      ),
+    )
   })
 })
 
