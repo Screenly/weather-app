@@ -1,8 +1,6 @@
 import {
   getSetting,
-  getWeatherIcon,
   fetchCurrentWeatherData,
-  formatTime,
   type MeasurementUnit,
 } from '@screenly/edge-apps'
 
@@ -14,36 +12,30 @@ export interface CurrentWeatherData {
   temperature: number
   weatherId: number
   description: string
-  iconSrc: string
-  iconAlt: string
   tempHigh: number
   tempLow: number
 }
 
+/** One 3-hour forecast entry; the temperature is in Celsius */
 export interface ForecastItem {
-  temperature: number
-  iconSrc: string
-  iconAlt: string
-  timeLabel: string
-  timePeriod?: string
   timestamp: number
+  temperature: number
+  weatherId: number
+  description: string
 }
 
-// Get current weather data
 export async function getCurrentWeather(
   lat: number,
   lng: number,
-  tz: string,
 ): Promise<CurrentWeatherData | null> {
-  const raw = await fetchCurrentWeatherData(lat, lng, tz, 'metric')
+  // The timezone only picks the library's day/night icon, which we don't use
+  const raw = await fetchCurrentWeatherData(lat, lng, 'UTC', 'metric')
   if (!raw) return null
 
   return {
     temperature: raw.temperature,
     weatherId: raw.weatherId,
     description: capitalizeFirstLetter(raw.description),
-    iconSrc: raw.iconSrc,
-    iconAlt: raw.iconAlt,
     tempHigh: raw.tempHigh,
     tempLow: raw.tempLow,
   }
@@ -53,8 +45,6 @@ export async function getCurrentWeather(
 export async function getHourlyForecast(
   lat: number,
   lng: number,
-  tz: string,
-  locale: string,
 ): Promise<ForecastItem[]> {
   const apiKey = getSetting<string>('openweathermap_api_key')
   if (!apiKey) {
@@ -88,24 +78,12 @@ export async function getHourlyForecast(
         dt: number
         main: { temp: number }
         weather: { id: number; description: string }[]
-      }) => {
-        const weatherId = item.weather?.[0]?.id ?? 800
-        const description = item.weather?.[0]?.description || 'Weather'
-        const iconSrc = getWeatherIcon(weatherId, item.dt, tz)
-
-        const time = formatTime(new Date(item.dt * 1000), locale, tz)
-        const timeLabel = `${time.hour}:${time.minute}`
-        const timePeriod = time.dayPeriod
-
-        return {
-          temperature: item.main.temp,
-          iconSrc,
-          iconAlt: description,
-          timeLabel,
-          timePeriod,
-          timestamp: item.dt * 1000,
-        }
-      },
+      }) => ({
+        timestamp: item.dt * 1000,
+        temperature: item.main.temp,
+        weatherId: item.weather?.[0]?.id ?? 800,
+        description: item.weather?.[0]?.description || 'Weather',
+      }),
     )
 
     return forecastItems

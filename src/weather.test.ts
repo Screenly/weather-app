@@ -131,16 +131,12 @@ describe('getCurrentWeather', () => {
   test('should return null when fetchCurrentWeatherData returns null', async () => {
     mockFetchCurrentWeatherData = async () => null
 
-    const result = await getCurrentWeather(
-      37.39,
-      -122.0812,
-      'America/Los_Angeles',
-    )
+    const result = await getCurrentWeather(37.39, -122.0812)
 
     expect(result).toBeNull()
   })
 
-  test('test_getCurrentWeather__when_called__should_request_celsius', async () => {
+  test('test_getCurrentWeather__when_called__should_return_raw_celsius_weather', async () => {
     const requestedUnits: string[] = []
     mockFetchCurrentWeatherData = async (_lat, _lng, _tz, unit) => {
       requestedUnits.push(unit)
@@ -156,11 +152,7 @@ describe('getCurrentWeather', () => {
       }
     }
 
-    const result = await getCurrentWeather(
-      37.39,
-      -122.0812,
-      'America/Los_Angeles',
-    )
+    const result = await getCurrentWeather(37.39, -122.0812)
 
     expect(requestedUnits).toEqual(['metric'])
     expect(result).toEqual({
@@ -169,8 +161,6 @@ describe('getCurrentWeather', () => {
       tempLow: 12,
       weatherId: 800,
       description: 'Clear sky',
-      iconSrc: '/static/images/icons/clear.svg',
-      iconAlt: 'clear sky',
     })
   })
 
@@ -186,11 +176,7 @@ describe('getCurrentWeather', () => {
       unit: 'metric',
     })
 
-    const result = await getCurrentWeather(
-      37.39,
-      -122.0812,
-      'America/Los_Angeles',
-    )
+    const result = await getCurrentWeather(37.39, -122.0812)
 
     expect(result?.description).toBe('Scattered clouds')
   })
@@ -200,34 +186,42 @@ describe('getHourlyForecast', () => {
   test('test_getHourlyForecast__when_no_api_key__should_fail_assertion', async () => {
     mockGetSetting = () => undefined
 
-    await expect(
-      getHourlyForecast(37.39, -122.0812, 'America/Los_Angeles', 'en'),
-    ).rejects.toThrow(
+    await expect(getHourlyForecast(37.39, -122.0812)).rejects.toThrow(
       new Error(
         'getHourlyForecast needs an OpenWeatherMap API key; check it before calling',
       ),
     )
   })
 
-  test('should return forecast items', async () => {
+  test('test_getHourlyForecast__when_api_responds__should_return_raw_celsius_forecast', async () => {
     setupForecastMocks()
     mockFetchResponse(FORECAST_RESPONSE)
 
-    const result = await getHourlyForecast(
-      37.39,
-      -122.0812,
-      'America/Los_Angeles',
-      'en',
-    )
+    const result = await getHourlyForecast(37.39, -122.0812)
 
     expect((global.fetch as ReturnType<typeof mock>).mock.calls[0][0]).toBe(
       'https://api.openweathermap.org/data/2.5/forecast?lat=37.39&lon=-122.0812&units=metric&cnt=7&appid=test-api-key',
     )
-    expect(result).toHaveLength(3)
-    expect(result[0].temperature).toBe(60.08)
-    expect(result[0].timeLabel).not.toBe('NOW')
-    expect(result[1].temperature).toBe(59.72)
-    expect(result[2].temperature).toBe(56.71)
+    expect(result).toEqual([
+      {
+        timestamp: 1770670800000,
+        temperature: 60.08,
+        weatherId: 802,
+        description: 'scattered clouds',
+      },
+      {
+        timestamp: 1770681600000,
+        temperature: 59.72,
+        weatherId: 803,
+        description: 'broken clouds',
+      },
+      {
+        timestamp: 1770692400000,
+        temperature: 56.71,
+        weatherId: 804,
+        description: 'overcast clouds',
+      },
+    ])
   })
 
   test('should return empty array when API responds with error', async () => {
@@ -239,12 +233,7 @@ describe('getHourlyForecast', () => {
       })
     })
 
-    const result = await getHourlyForecast(
-      37.39,
-      -122.0812,
-      'America/Los_Angeles',
-      'en',
-    )
+    const result = await getHourlyForecast(37.39, -122.0812)
 
     expect(result).toEqual([])
   })

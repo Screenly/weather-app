@@ -10,6 +10,7 @@ import {
   getSetting,
   getCityInfo,
   getSettingWithDefault,
+  getWeatherIcon,
   resolveMeasurementUnit,
   setupBrandingLogo,
   setupErrorHandling,
@@ -40,7 +41,6 @@ let weatherDescriptionEl: Element | null
 let tempHighEl: Element | null
 let tempLowEl: Element | null
 let forecastItemsEl: Element | null
-let forecastCardEl: Element | null
 let trendEl: Element | null
 let trendChartEl: SVGSVGElement | null
 let trendHighEl: Element | null
@@ -65,48 +65,69 @@ function getCoordinates(): [number, number] {
   return getMetadata().coordinates
 }
 
-function setForecastVisible(visible: boolean) {
-  forecastCardEl?.classList.toggle('is-hidden', !visible)
+function renderForecastItems(
+  nowForecast: ForecastItem,
+  laterForecast: ForecastItem[],
+  place: Place,
+) {
+  forecastItemsEl?.replaceChildren()
+  appendForecastItem(nowForecast, 'NOW', '', place)
+
+  for (const forecastItem of laterForecast) {
+    const time = formatTime(
+      new Date(forecastItem.timestamp),
+      place.locale,
+      place.timezone,
+    )
+    appendForecastItem(
+      forecastItem,
+      `${time.hour}:${time.minute}`,
+      time.dayPeriod ?? '',
+      place,
+    )
+  }
 }
 
-function renderForecastItems(items: ForecastItem[], unit: MeasurementUnit) {
-  if (!forecastItemsEl) return
-
+function appendForecastItem(
+  forecastItem: ForecastItem,
+  timeLabel: string,
+  timePeriod: string,
+  place: Place,
+) {
   const template = document.getElementById(
     'forecast-item-template',
   ) as HTMLTemplateElement
-  if (!template) return
+  if (!forecastItemsEl || !template) return
 
-  forecastItemsEl.replaceChildren()
+  const clone = template.content.cloneNode(true) as DocumentFragment
+  const itemEl = clone.querySelector('.forecast-item')
+  if (!itemEl) return
 
-  for (const item of items) {
-    const clone = template.content.cloneNode(true) as DocumentFragment
-    const itemEl = clone.querySelector('.forecast-item')
-    if (!itemEl) continue
-
-    const tempEl = itemEl.querySelector('.forecast-item-temp')
-    if (tempEl) {
-      tempEl.textContent = `${convertCelsius(item.temperature, unit)}°`
-    }
-
-    const iconEl = itemEl.querySelector(
-      '.forecast-item-icon',
-    ) as HTMLImageElement
-    if (iconEl) {
-      iconEl.setAttribute('src', item.iconSrc)
-      iconEl.setAttribute('alt', item.iconAlt)
-    }
-
-    const timeValueEl = itemEl.querySelector('.forecast-item-time-value')
-    if (timeValueEl) timeValueEl.textContent = item.timeLabel
-
-    const timePeriodEl = itemEl.querySelector('.forecast-item-time-period')
-    if (timePeriodEl && item.timePeriod) {
-      timePeriodEl.textContent = ` ${item.timePeriod}`
-    }
-
-    forecastItemsEl.appendChild(clone)
+  const tempEl = itemEl.querySelector('.forecast-item-temp')
+  if (tempEl) {
+    tempEl.textContent = `${convertCelsius(forecastItem.temperature, place.unit)}°`
   }
+
+  const iconEl = itemEl.querySelector('.forecast-item-icon')
+  if (iconEl) {
+    iconEl.setAttribute(
+      'src',
+      getWeatherIcon(
+        forecastItem.weatherId,
+        Math.floor(forecastItem.timestamp / 1000),
+        place.timezone,
+      ),
+    )
+    iconEl.setAttribute('alt', forecastItem.description)
+  }
+
+  const timeValueEl = itemEl.querySelector('.forecast-item-time-value')
+  if (timeValueEl) timeValueEl.textContent = timeLabel
+
+  const timePeriodEl = itemEl.querySelector('.forecast-item-time-period')
+  if (timePeriodEl && timePeriod) timePeriodEl.textContent = ` ${timePeriod}`
+
+  forecastItemsEl.appendChild(clone)
 }
 
 function renderHeader(timezone: string, locale: string): void {
@@ -187,11 +208,14 @@ function renderWeather({ weather, forecast }: WeatherSnapshot, place: Place) {
     tempLowEl.textContent = `${convertCelsius(weather.tempLow, place.unit)}°`
   }
 
-  setForecastVisible(forecast.length > 0)
-  renderTrend(forecast, place)
-  if (forecast.length > 0) {
-    renderForecastItems(forecast, place.unit)
+  const nowForecast: ForecastItem = {
+    timestamp: Date.now(),
+    temperature: weather.temperature,
+    weatherId: weather.weatherId,
+    description: weather.description,
   }
+  renderTrend([nowForecast, ...forecast], place)
+  renderForecastItems(nowForecast, forecast, place)
 }
 
 document.addEventListener('DOMContentLoaded', async () => {
@@ -208,7 +232,6 @@ document.addEventListener('DOMContentLoaded', async () => {
   tempHighEl = document.querySelector('[data-temp-high]')
   tempLowEl = document.querySelector('[data-temp-low]')
   forecastItemsEl = document.querySelector('[data-forecast-items]')
-  forecastCardEl = document.querySelector('[data-forecast-card]')
   trendEl = document.querySelector('[data-trend]')
   trendChartEl = document.querySelector('[data-trend-chart]')
   trendHighEl = document.querySelector('[data-trend-high]')

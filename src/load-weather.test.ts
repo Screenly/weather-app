@@ -1,13 +1,5 @@
 import '@screenly/edge-apps/test'
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  mock,
-  setSystemTime,
-  test,
-} from 'bun:test'
+import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test'
 
 let reportedErrors: unknown[] = []
 let settings: Record<string, string> = {}
@@ -47,21 +39,10 @@ const OSLO_SNAPSHOT = {
     temperature: 12,
     weatherId: 800,
     description: 'Clear sky',
-    iconSrc: 'clear.svg',
-    iconAlt: 'clear sky',
     tempHigh: 14,
     tempLow: 9,
   },
-  forecast: [
-    {
-      temperature: 12,
-      iconSrc: 'clear.svg',
-      iconAlt: 'clear sky',
-      timeLabel: 'NOW',
-      timePeriod: undefined,
-      timestamp: 1765195200000,
-    },
-  ],
+  forecast: [],
 }
 
 const MISSING_API_KEY = new Error(
@@ -93,7 +74,6 @@ beforeEach(() => {
   }
   currentWeatherReply = Promise.resolve()
   forecastRequestUrls = []
-  setSystemTime(new Date('2025-12-08T12:00:00Z'))
   globals.fetch = (async (url: string) => {
     forecastRequestUrls.push(url)
     return Response.json({ cod: '200', list: [] })
@@ -101,7 +81,6 @@ beforeEach(() => {
 })
 
 afterEach(() => {
-  setSystemTime()
   globals.fetch = realFetch
 })
 
