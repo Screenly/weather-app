@@ -28,12 +28,12 @@ export async function loadWeather(
     writeEdgeAppCache(SAVED_WEATHER_NAMESPACE, savedWeatherKey, snapshot)
     return snapshot
   } catch (error) {
-    const savedSnapshot = displayErrors
-      ? null
-      : readEdgeAppCache<WeatherSnapshot>(
-          SAVED_WEATHER_NAMESPACE,
-          savedWeatherKey,
-        )
+    if (displayErrors) throw error
+
+    const savedSnapshot = readEdgeAppCache<WeatherSnapshot>(
+      SAVED_WEATHER_NAMESPACE,
+      savedWeatherKey,
+    )
     if (!savedSnapshot) throw error
 
     console.warn('Failed to fetch weather, showing saved weather:', error)
