@@ -266,14 +266,18 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   try {
     const [latitude, longitude] = getCoordinates()
+    const cityInfoRequest = getCityInfo(latitude, longitude)
 
     timezone = await getTimeZone()
     locale = await getLocale()
 
     renderHeader()
-    await setupLogo()
+    setInterval(renderHeader, TICK_MS)
+    // Not awaited: the logo download must not delay the weather
+    setupLogo()
 
-    const { cityName, countryCode } = await getCityInfo(latitude, longitude)
+    // The weather request needs the unit, which comes from the country
+    const { cityName, countryCode } = await cityInfoRequest
     if (locationEl) {
       locationEl.textContent = cityName
       locationEl.className = `now-place ${getPlaceSizeClass(cityName)}`.trim()
@@ -282,12 +286,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     // Get measurement unit from settings, or auto-detect based on location
     measurementUnit = resolveMeasurementUnit(countryCode)
 
-    await refreshWeather(latitude, longitude)
-
-    setInterval(renderHeader, TICK_MS)
-
     // Refresh weather every 15 minutes; also retries after an abort
     setInterval(() => refreshWeather(latitude, longitude), 15 * 60 * 1000)
+    // Not awaited: with Display Errors on, its error reaches the panic overlay
+    // directly instead of being reported a second time by the catch below
+    refreshWeather(latitude, longitude)
   } catch (error) {
     console.error('Weather app initialization failed:', error)
     reportError(error)
