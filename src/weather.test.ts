@@ -293,6 +293,12 @@ describe('convertCelsius', () => {
   test('test_convertCelsius__when_imperial__should_return_rounded_fahrenheit', () => {
     expect(convertCelsius(11.67, 'imperial')).toBe(53)
   })
+
+  test('test_convertCelsius__when_temperature_is_nan__should_throw', () => {
+    expect(() => convertCelsius(NaN, 'imperial')).toThrow(
+      new Error('convertCelsius needs a temperature in Celsius, got NaN'),
+    )
+  })
 })
 
 describe('filterUpcomingForecast', () => {

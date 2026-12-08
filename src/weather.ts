@@ -162,6 +162,11 @@ function capitalizeFirstLetter(str: string): string {
 }
 
 export function convertCelsius(celsius: number, unit: MeasurementUnit): number {
+  if (!Number.isFinite(celsius)) {
+    throw new Error(
+      `convertCelsius needs a temperature in Celsius, got ${celsius}`,
+    )
+  }
   if (unit === 'imperial') return Math.round((celsius * 9) / 5 + 32)
   return Math.round(celsius)
 }
