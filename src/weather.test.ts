@@ -1,13 +1,13 @@
 import '@screenly/edge-apps/test'
 import { describe, test, expect } from 'bun:test'
-import { convertCelsius, getCurrentWeather, getHourlyForecast } from './weather'
+import {
+  convertCelsius,
+  filterUpcomingForecast,
+  getCurrentWeather,
+  getHourlyForecast,
+} from './weather'
 
 let mockGetSetting: <T>(key: string) => T | undefined
-let mockGetWeatherIcon: (
-  weatherId: number,
-  timestamp: number,
-  timezone: string,
-) => string
 
 const { mock } = await import('bun:test')
 
@@ -19,20 +19,6 @@ const {
 
 mock.module('@screenly/edge-apps', () => ({
   getSetting: <T>(key: string) => mockGetSetting<T>(key),
-  getWeatherIcon: (weatherId: number, timestamp: number, timezone: string) =>
-    mockGetWeatherIcon(weatherId, timestamp, timezone),
-  formatTime: (
-    _date: Date,
-    _locale: string,
-    _timezone: string,
-    _options?: { hour12?: boolean },
-  ) => ({
-    hour: '12',
-    minute: '00',
-    second: '00',
-    dayPeriod: 'AM',
-    formatted: '12:00:00 AM',
-  }),
   getMeasurementUnitByCountry: (countryCode: string) =>
     realGetMeasurementUnitByCountry(countryCode),
 }))
@@ -61,13 +47,11 @@ const FORECAST_RESPONSE = {
   ],
 }
 
-// Helper to set up mocks for forecast tests that require an API key
-function setupForecastMocks() {
+function setupApiKey() {
   mockGetSetting = <T>(key: string) => {
     if (key === 'openweathermap_api_key') return 'test-api-key' as T
     return undefined
   }
-  mockGetWeatherIcon = () => '/static/images/icons/mostly-cloudy.svg'
 }
 
 // Helper to mock a fetch response
@@ -117,13 +101,13 @@ describe('getCurrentWeather', () => {
 
     await expect(getCurrentWeather(37.39, -122.0812)).rejects.toThrow(
       new Error(
-        'getCurrentWeather needs an OpenWeatherMap API key; check it before calling',
+        'OpenWeatherMap current weather request needs an API key; check it before calling',
       ),
     )
   })
 
   test('test_getCurrentWeather__when_api_responds__should_return_exact_celsius_weather', async () => {
-    setupForecastMocks()
+    setupApiKey()
     mockFetchResponse(CURRENT_WEATHER_RESPONSE)
 
     const result = await getCurrentWeather(37.39, -122.0812)
@@ -141,7 +125,7 @@ describe('getCurrentWeather', () => {
   })
 
   test('test_getCurrentWeather__when_api_rejects_key__should_throw_with_status', async () => {
-    setupForecastMocks()
+    setupApiKey()
     mockFetchResponse({ cod: 401, message: 'Invalid API key.' }, 401)
 
     await expect(getCurrentWeather(37.39, -122.0812)).rejects.toThrow(
@@ -152,7 +136,7 @@ describe('getCurrentWeather', () => {
   })
 
   test('test_getCurrentWeather__when_reply_has_no_condition__should_throw', async () => {
-    setupForecastMocks()
+    setupApiKey()
     mockFetchResponse({ cod: 200, main: { temp: 11.67 }, weather: [] })
 
     await expect(getCurrentWeather(37.39, -122.0812)).rejects.toThrow(
@@ -169,13 +153,13 @@ describe('getHourlyForecast', () => {
 
     await expect(getHourlyForecast(37.39, -122.0812)).rejects.toThrow(
       new Error(
-        'getHourlyForecast needs an OpenWeatherMap API key; check it before calling',
+        'OpenWeatherMap forecast request needs an API key; check it before calling',
       ),
     )
   })
 
   test('test_getHourlyForecast__when_api_responds__should_return_raw_celsius_forecast', async () => {
-    setupForecastMocks()
+    setupApiKey()
     mockFetchResponse(FORECAST_RESPONSE)
 
     const result = await getHourlyForecast(37.39, -122.0812)
@@ -206,7 +190,7 @@ describe('getHourlyForecast', () => {
   })
 
   test('test_getHourlyForecast__when_api_responds_with_error__should_throw_with_status', async () => {
-    setupForecastMocks()
+    setupApiKey()
     mockFetchResponse({ cod: 500, message: 'Internal error' }, 500)
 
     await expect(getHourlyForecast(37.39, -122.0812)).rejects.toThrow(
@@ -217,7 +201,7 @@ describe('getHourlyForecast', () => {
   })
 
   test('test_getHourlyForecast__when_reply_has_no_list__should_throw', async () => {
-    setupForecastMocks()
+    setupApiKey()
     mockFetchResponse({ cod: '200' })
 
     await expect(getHourlyForecast(37.39, -122.0812)).rejects.toThrow(
@@ -235,5 +219,39 @@ describe('convertCelsius', () => {
 
   test('test_convertCelsius__when_imperial__should_return_rounded_fahrenheit', () => {
     expect(convertCelsius(11.67, 'imperial')).toBe(53)
+  })
+})
+
+describe('filterUpcomingForecast', () => {
+  test('test_filterUpcomingForecast__when_some_entries_have_passed__should_keep_only_later_entries', () => {
+    const forecast = [
+      {
+        timestamp: 1770670800000,
+        temperature: 15.6,
+        weatherId: 802,
+        description: 'scattered clouds',
+      },
+      {
+        timestamp: 1770681600000,
+        temperature: 15.4,
+        weatherId: 803,
+        description: 'broken clouds',
+      },
+      {
+        timestamp: 1770692400000,
+        temperature: 13.7,
+        weatherId: 804,
+        description: 'overcast clouds',
+      },
+    ]
+
+    expect(filterUpcomingForecast(forecast, 1770681600000)).toEqual([
+      {
+        timestamp: 1770692400000,
+        temperature: 13.7,
+        weatherId: 804,
+        description: 'overcast clouds',
+      },
+    ])
   })
 })

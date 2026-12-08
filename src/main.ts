@@ -20,7 +20,11 @@ import {
 } from '@screenly/edge-apps'
 // Side-effect import: registers <auto-scaler> as a custom element
 import '@screenly/edge-apps/components'
-import { convertCelsius, type ForecastItem } from './weather'
+import {
+  convertCelsius,
+  filterUpcomingForecast,
+  type ForecastItem,
+} from './weather'
 import { loadWeather, type Place, type WeatherSnapshot } from './load-weather'
 import { updateBackground } from './background'
 import { getPlaceSizeClass } from './place'
@@ -216,8 +220,10 @@ function renderWeather({ weather, forecast }: WeatherSnapshot, place: Place) {
     weatherId: weather.weatherId,
     description: weather.description,
   }
-  renderTrend([nowForecast, ...forecast], place)
-  renderForecastItems(nowForecast, forecast, place)
+  // Saved weather shown during an outage can hold hours that have passed
+  const laterForecast = filterUpcomingForecast(forecast, nowForecast.timestamp)
+  renderTrend([nowForecast, ...laterForecast], place)
+  renderForecastItems(nowForecast, laterForecast, place)
 }
 
 document.addEventListener('DOMContentLoaded', async () => {
