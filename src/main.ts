@@ -26,7 +26,7 @@ import {
   MISSING_API_KEY_ERROR,
 } from './weather'
 import type { ForecastItem } from './weather'
-import { resolveWeatherScreen, type WeatherSnapshot } from './weather-screen'
+import { loadWeather, type WeatherSnapshot } from './load-weather'
 import { updateBackground } from './background'
 import { getPlaceSizeClass } from './place'
 import { buildGraphShape } from './graph'
@@ -204,16 +204,16 @@ async function fetchWeatherSnapshot(
 
 async function refreshWeather(latitude: number, longitude: number) {
   const unit = measurementUnit
-  const screen = await resolveWeatherScreen(
+  const weatherToShow = await loadWeather(
     () => fetchWeatherSnapshot(latitude, longitude, unit),
     `${latitude},${longitude},${unit}`,
     displayErrors,
   )
 
-  if (screen.kind === 'abort') return
+  if (weatherToShow.kind === 'nothing') return
   // Uncaught, so the panic overlay from setupErrorHandling shows it and signals ready
-  if (screen.kind === 'error') throw screen.error
-  renderWeather(screen.snapshot)
+  if (weatherToShow.kind === 'error') throw weatherToShow.error
+  renderWeather(weatherToShow.snapshot)
   markReady()
 }
 

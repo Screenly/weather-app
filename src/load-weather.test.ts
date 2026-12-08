@@ -1,6 +1,6 @@
 import '@screenly/edge-apps/test'
 import { beforeEach, describe, expect, mock, test } from 'bun:test'
-import type { WeatherSnapshot } from './weather-screen'
+import type { WeatherSnapshot } from './load-weather'
 
 let reportedErrors: unknown[] = []
 
@@ -10,12 +10,12 @@ mock.module('@screenly/edge-apps', () => ({
   reportError: (error: unknown) => reportedErrors.push(error),
 }))
 
-const { resolveWeatherScreen } = await import('./weather-screen')
+const { loadWeather } = await import('./load-weather')
 
 const globals = globalThis as unknown as { localStorage: Storage }
 globals.localStorage = window.localStorage
 
-const CACHE_KEY = '59.9139,10.7522,metric'
+const SAVED_WEATHER_KEY = '59.9139,10.7522,metric'
 
 const OSLO_SNAPSHOT: WeatherSnapshot = {
   weather: {
@@ -52,60 +52,60 @@ async function failFetch(): Promise<WeatherSnapshot> {
   throw OPENWEATHERMAP_DOWN
 }
 
-describe('resolveWeatherScreen', () => {
+describe('loadWeather', () => {
   beforeEach(() => {
     localStorage.clear()
     reportedErrors = []
   })
 
-  test('test_resolveWeatherScreen__when_fetch_succeeds__should_show_content_and_cache_it', async () => {
-    const screen = await resolveWeatherScreen(
+  test('test_loadWeather__when_fetch_succeeds__should_return_weather_and_save_it', async () => {
+    const weatherToShow = await loadWeather(
       fetchOsloSnapshot,
-      CACHE_KEY,
+      SAVED_WEATHER_KEY,
       false,
     )
 
-    expect(screen).toEqual({ kind: 'content', snapshot: OSLO_SNAPSHOT })
+    expect(weatherToShow).toEqual({ kind: 'weather', snapshot: OSLO_SNAPSHOT })
     expect(
       JSON.parse(localStorage.getItem('weather:59.9139,10.7522,metric') ?? ''),
     ).toEqual(OSLO_SNAPSHOT)
     expect(reportedErrors).toEqual([])
   })
 
-  test('test_resolveWeatherScreen__when_fetch_fails_with_display_errors_on__should_show_error_even_with_cache', async () => {
-    await resolveWeatherScreen(fetchOsloSnapshot, CACHE_KEY, true)
+  test('test_loadWeather__when_fetch_fails_with_display_errors_on__should_return_error_even_with_saved_weather', async () => {
+    await loadWeather(fetchOsloSnapshot, SAVED_WEATHER_KEY, true)
 
-    const screen = await resolveWeatherScreen(failFetch, CACHE_KEY, true)
+    const weatherToShow = await loadWeather(failFetch, SAVED_WEATHER_KEY, true)
 
-    expect(screen).toEqual({ kind: 'error', error: OPENWEATHERMAP_DOWN })
+    expect(weatherToShow).toEqual({ kind: 'error', error: OPENWEATHERMAP_DOWN })
     expect(reportedErrors).toEqual([OPENWEATHERMAP_DOWN])
   })
 
-  test('test_resolveWeatherScreen__when_fetch_fails_with_display_errors_off_and_cache__should_show_cached_content', async () => {
-    await resolveWeatherScreen(fetchOsloSnapshot, CACHE_KEY, false)
+  test('test_loadWeather__when_fetch_fails_with_display_errors_off_and_saved_weather__should_return_saved_weather', async () => {
+    await loadWeather(fetchOsloSnapshot, SAVED_WEATHER_KEY, false)
 
-    const screen = await resolveWeatherScreen(failFetch, CACHE_KEY, false)
+    const weatherToShow = await loadWeather(failFetch, SAVED_WEATHER_KEY, false)
 
-    expect(screen).toEqual({ kind: 'content', snapshot: OSLO_SNAPSHOT })
+    expect(weatherToShow).toEqual({ kind: 'weather', snapshot: OSLO_SNAPSHOT })
     expect(reportedErrors).toEqual([OPENWEATHERMAP_DOWN])
   })
 
-  test('test_resolveWeatherScreen__when_fetch_fails_with_display_errors_off_and_no_cache__should_abort', async () => {
-    const screen = await resolveWeatherScreen(failFetch, CACHE_KEY, false)
+  test('test_loadWeather__when_fetch_fails_with_display_errors_off_and_no_saved_weather__should_return_nothing', async () => {
+    const weatherToShow = await loadWeather(failFetch, SAVED_WEATHER_KEY, false)
 
-    expect(screen).toEqual({ kind: 'abort' })
+    expect(weatherToShow).toEqual({ kind: 'nothing' })
     expect(reportedErrors).toEqual([OPENWEATHERMAP_DOWN])
   })
 
-  test('test_resolveWeatherScreen__when_cache_is_for_other_coordinates__should_abort', async () => {
-    await resolveWeatherScreen(fetchOsloSnapshot, CACHE_KEY, false)
+  test('test_loadWeather__when_saved_weather_is_for_other_coordinates__should_return_nothing', async () => {
+    await loadWeather(fetchOsloSnapshot, SAVED_WEATHER_KEY, false)
 
-    const screen = await resolveWeatherScreen(
+    const weatherToShow = await loadWeather(
       failFetch,
       '40.7128,-74.006,imperial',
       false,
     )
 
-    expect(screen).toEqual({ kind: 'abort' })
+    expect(weatherToShow).toEqual({ kind: 'nothing' })
   })
 })
