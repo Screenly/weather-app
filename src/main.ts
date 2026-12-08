@@ -19,11 +19,6 @@ import {
 } from '@screenly/edge-apps'
 // Side-effect import: registers <auto-scaler> as a custom element
 import '@screenly/edge-apps/components'
-import {
-  getCurrentWeather,
-  getHourlyForecast,
-  MISSING_API_KEY_ERROR,
-} from './weather'
 import type { ForecastItem } from './weather'
 import { loadWeather, type WeatherSnapshot } from './load-weather'
 import { updateBackground } from './background'
@@ -33,7 +28,6 @@ import { drawTrend } from './trend'
 
 const TICK_MS = 30 * 1000
 
-let displayErrors = false
 let isReady = false
 
 function markReady(): void {
@@ -174,42 +168,15 @@ function formatHour(timestamp: number): string {
   return time.dayPeriod ? `${time.hour} ${time.dayPeriod}` : `${time.hour}:00`
 }
 
-async function fetchWeatherSnapshot(
-  latitude: number,
-  longitude: number,
-  unit: MeasurementUnit,
-): Promise<WeatherSnapshot> {
-  if (!getSetting<string>('openweathermap_api_key')) {
-    throw new Error(MISSING_API_KEY_ERROR)
-  }
-
-  const weather = await getCurrentWeather(latitude, longitude, timezone, unit)
-  if (!weather) {
-    throw new Error(
-      `OpenWeatherMap returned no current weather for ${latitude},${longitude}`,
-    )
-  }
-
-  const forecast = await getHourlyForecast(
+async function refreshWeather(latitude: number, longitude: number) {
+  const snapshot = await loadWeather(
     latitude,
     longitude,
+    measurementUnit,
     timezone,
     locale,
-    unit,
-    weather,
   )
-  return { weather, forecast }
-}
-
-async function refreshWeather(latitude: number, longitude: number) {
-  const unit = measurementUnit
-  renderWeather(
-    await loadWeather(
-      () => fetchWeatherSnapshot(latitude, longitude, unit),
-      `${latitude},${longitude},${unit}`,
-      displayErrors,
-    ),
-  )
+  renderWeather(snapshot)
   markReady()
 }
 
@@ -258,7 +225,6 @@ document.addEventListener('DOMContentLoaded', async () => {
   trendChartEl = document.querySelector('[data-trend-chart]')
   trendHighEl = document.querySelector('[data-trend-high]')
   trendLowEl = document.querySelector('[data-trend-low]')
-  displayErrors = getSetting<string>('display_errors') === 'true'
 
   // Errors here go uncaught: Sentry reports them, and with Display Errors on the
   // panic overlay shows them

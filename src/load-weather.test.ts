@@ -1,23 +1,44 @@
 import '@screenly/edge-apps/test'
-import { beforeEach, describe, expect, mock, test } from 'bun:test'
-import type { WeatherSnapshot } from './load-weather'
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  mock,
+  setSystemTime,
+  test,
+} from 'bun:test'
 
 let reportedErrors: unknown[] = []
+let settings: Record<string, string> = {}
 
 const edgeApps = await import('@screenly/edge-apps')
 mock.module('@screenly/edge-apps', () => ({
   ...edgeApps,
+  getSetting: (setting: string) => settings[setting],
+  fetchCurrentWeatherData: async () => ({
+    temperature: 12,
+    tempHigh: 14,
+    tempLow: 9,
+    weatherId: 800,
+    description: 'clear sky',
+    iconSrc: 'clear.svg',
+    iconAlt: 'clear sky',
+    unit: 'metric',
+  }),
   reportError: (error: unknown) => reportedErrors.push(error),
 }))
 
 const { loadWeather } = await import('./load-weather')
 
-const globals = globalThis as unknown as { localStorage: Storage }
+const globals = globalThis as unknown as {
+  localStorage: Storage
+  fetch: typeof fetch
+}
 globals.localStorage = window.localStorage
+const realFetch = globals.fetch
 
-const SAVED_WEATHER_KEY = '59.9139,10.7522,metric'
-
-const OSLO_SNAPSHOT: WeatherSnapshot = {
+const OSLO_SNAPSHOT = {
   weather: {
     temperature: 12,
     weatherId: 800,
@@ -34,36 +55,48 @@ const OSLO_SNAPSHOT: WeatherSnapshot = {
       iconSrc: 'clear.svg',
       iconAlt: 'clear sky',
       timeLabel: 'NOW',
-      timestamp: 1765180800000,
+      timePeriod: undefined,
+      timestamp: 1765195200000,
       displayTemp: '12°',
     },
   ],
 }
 
-const OPENWEATHERMAP_DOWN = new Error(
-  'OpenWeatherMap returned no current weather',
+const MISSING_API_KEY = new Error(
+  'OpenWeatherMap API key is required. Please configure it in the app settings.',
 )
 
-async function fetchOsloSnapshot(): Promise<WeatherSnapshot> {
-  return OSLO_SNAPSHOT
+function loadOsloWeather() {
+  return loadWeather(59.9139, 10.7522, 'metric', 'Europe/Oslo', 'en')
 }
 
-async function failFetch(): Promise<WeatherSnapshot> {
-  throw OPENWEATHERMAP_DOWN
+function saveOsloSnapshot() {
+  localStorage.setItem(
+    'weather:59.9139,10.7522,metric',
+    JSON.stringify(OSLO_SNAPSHOT),
+  )
 }
 
 describe('loadWeather', () => {
   beforeEach(() => {
     localStorage.clear()
     reportedErrors = []
+    settings = {
+      openweathermap_api_key: 'test-api-key',
+      display_errors: 'false',
+    }
+    setSystemTime(new Date('2025-12-08T12:00:00Z'))
+    globals.fetch = (async () =>
+      Response.json({ cod: '200', list: [] })) as unknown as typeof fetch
+  })
+
+  afterEach(() => {
+    setSystemTime()
+    globals.fetch = realFetch
   })
 
   test('test_loadWeather__when_fetch_succeeds__should_return_weather_and_save_it', async () => {
-    const weather = await loadWeather(
-      fetchOsloSnapshot,
-      SAVED_WEATHER_KEY,
-      false,
-    )
+    const weather = await loadOsloWeather()
 
     expect(weather).toEqual(OSLO_SNAPSHOT)
     expect(
@@ -73,35 +106,36 @@ describe('loadWeather', () => {
   })
 
   test('test_loadWeather__when_fetch_fails_with_display_errors_on__should_throw_even_with_saved_weather', async () => {
-    await loadWeather(fetchOsloSnapshot, SAVED_WEATHER_KEY, true)
+    saveOsloSnapshot()
+    settings = { openweathermap_api_key: '', display_errors: 'true' }
 
-    await expect(loadWeather(failFetch, SAVED_WEATHER_KEY, true)).rejects.toBe(
-      OPENWEATHERMAP_DOWN,
-    )
+    await expect(loadOsloWeather()).rejects.toEqual(MISSING_API_KEY)
     expect(reportedErrors).toEqual([])
   })
 
   test('test_loadWeather__when_fetch_fails_with_display_errors_off_and_saved_weather__should_return_saved_weather', async () => {
-    await loadWeather(fetchOsloSnapshot, SAVED_WEATHER_KEY, false)
+    saveOsloSnapshot()
+    settings.openweathermap_api_key = ''
 
-    const weather = await loadWeather(failFetch, SAVED_WEATHER_KEY, false)
+    const weather = await loadOsloWeather()
 
     expect(weather).toEqual(OSLO_SNAPSHOT)
-    expect(reportedErrors).toEqual([OPENWEATHERMAP_DOWN])
+    expect(reportedErrors).toEqual([MISSING_API_KEY])
   })
 
   test('test_loadWeather__when_fetch_fails_with_display_errors_off_and_no_saved_weather__should_throw', async () => {
-    await expect(loadWeather(failFetch, SAVED_WEATHER_KEY, false)).rejects.toBe(
-      OPENWEATHERMAP_DOWN,
-    )
+    settings.openweathermap_api_key = ''
+
+    await expect(loadOsloWeather()).rejects.toEqual(MISSING_API_KEY)
     expect(reportedErrors).toEqual([])
   })
 
   test('test_loadWeather__when_saved_weather_is_for_other_coordinates__should_throw', async () => {
-    await loadWeather(fetchOsloSnapshot, SAVED_WEATHER_KEY, false)
+    saveOsloSnapshot()
+    settings.openweathermap_api_key = ''
 
     await expect(
-      loadWeather(failFetch, '40.7128,-74.006,imperial', false),
-    ).rejects.toBe(OPENWEATHERMAP_DOWN)
+      loadWeather(40.7128, -74.006, 'imperial', 'America/New_York', 'en'),
+    ).rejects.toEqual(MISSING_API_KEY)
   })
 })

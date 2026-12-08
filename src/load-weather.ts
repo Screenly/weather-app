@@ -1,37 +1,65 @@
 import {
+  getSetting,
   readEdgeAppCache,
   reportError,
   writeEdgeAppCache,
+  type MeasurementUnit,
 } from '@screenly/edge-apps'
-import type { CurrentWeatherData, ForecastItem } from './weather'
+import {
+  getCurrentWeather,
+  getHourlyForecast,
+  MISSING_API_KEY_ERROR,
+  type CurrentWeatherData,
+  type ForecastItem,
+} from './weather'
 
 export interface WeatherSnapshot {
   weather: CurrentWeatherData
   forecast: ForecastItem[]
 }
 
-const SAVED_WEATHER_NAMESPACE = 'weather'
-
 /**
- * Fetches the weather and saves it on the device. If the fetch fails and
- * Display Errors is off, reports the error and returns the saved weather.
- * Otherwise rethrows: uncaught, the error reaches Sentry, and the panic overlay
- * when Display Errors is on.
+ * Fetches the weather from OpenWeatherMap and saves it on the device. If the
+ * fetch fails and Display Errors is off, reports the error and returns the
+ * saved weather. Otherwise rethrows: uncaught, the error reaches Sentry, and the
+ * panic overlay when Display Errors is on.
  */
 export async function loadWeather(
-  fetchSnapshot: () => Promise<WeatherSnapshot>,
-  savedWeatherKey: string,
-  displayErrors: boolean,
+  latitude: number,
+  longitude: number,
+  unit: MeasurementUnit,
+  timezone: string,
+  locale: string,
 ): Promise<WeatherSnapshot> {
+  const savedWeatherKey = `${latitude},${longitude},${unit}`
   try {
-    const snapshot = await fetchSnapshot()
-    writeEdgeAppCache(SAVED_WEATHER_NAMESPACE, savedWeatherKey, snapshot)
+    if (!getSetting<string>('openweathermap_api_key')) {
+      throw new Error(MISSING_API_KEY_ERROR)
+    }
+
+    const weather = await getCurrentWeather(latitude, longitude, timezone, unit)
+    if (!weather) {
+      throw new Error(
+        `OpenWeatherMap returned no current weather for ${latitude},${longitude}`,
+      )
+    }
+
+    const forecast = await getHourlyForecast(
+      latitude,
+      longitude,
+      timezone,
+      locale,
+      unit,
+      weather,
+    )
+    const snapshot = { weather, forecast }
+    writeEdgeAppCache('weather', savedWeatherKey, snapshot)
     return snapshot
   } catch (error) {
-    if (displayErrors) throw error
+    if (getSetting<string>('display_errors') === 'true') throw error
 
     const savedSnapshot = readEdgeAppCache<WeatherSnapshot>(
-      SAVED_WEATHER_NAMESPACE,
+      'weather',
       savedWeatherKey,
     )
     if (!savedSnapshot) throw error
