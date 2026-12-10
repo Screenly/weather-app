@@ -233,7 +233,11 @@ async function updateWeatherDisplay(
 }
 
 document.addEventListener('DOMContentLoaded', async () => {
-  setupSentry('weather-app')
+  // The manifest documents enable_analytics as the switch for Sentry, and
+  // setupSentry() in @screenly/edge-apps 26.8.0 doesn't read it.
+  if (getSetting<string>('enable_analytics') !== 'false') {
+    setupSentry('weather-app')
+  }
   setupErrorHandling()
   setupTheme()
 
